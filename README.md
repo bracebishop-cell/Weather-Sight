@@ -37,6 +37,8 @@ Prefer a manual install? Download the versioned **Weather Sight** ZIP from the [
 
 ## Explore the dashboard
 
+**Tap a reading to open Home Assistant History.** Tap the comparison chart to see the recorded series together, or tap a legend value to isolate one sensor. The daily forecast opens observed weather history. Rain and thunder open the six-hour outlook history. Calculated summaries link to their underlying entities. Use Back to return.
+
 | View | What you can check |
 | --- | --- |
 | **Overview** | Compare indoor and outdoor temperatures, check the next six hours for rain or thunder, and open the optional wind map. |

@@ -9,7 +9,7 @@ import {
   band,
   delta,
   daily,
-} from "./math.js?v=0.2.1";
+} from "./math.js?v=0.3.0";
 const esc = (x) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
@@ -42,7 +42,10 @@ const queries = [
   [24, wifi],
 ];
 const card = (title, body, cls = "") => box(`<h3>${title}</h3>${body}`, cls);
-const row = (l, v) => `<div class="row"><span>${l}</span><b>${v}</b></div>`;
+// Keys are dashboard roles. Resolve current assignments only when rendering.
+const historyAttr = (keys) => (keys ? `data-history="${esc(keys)}"` : "");
+const row = (l, v, key) =>
+  `<div class="row" ${historyAttr(key)}><span>${l}</span><b>${v}</b></div>`;
 const slot = (id) => `<div data-slot="${id}"></div>`;
 const icon = (name) =>
   `<ha-icon aria-hidden="true" icon="mdi:${name}"></ha-icon>`;
@@ -54,12 +57,12 @@ const icons = [
   "memory",
 ];
 const heading = (name, i) => `<h4>${icon(i)}${name}</h4>`;
-const box = (body, cls = "", color = "var(--accent)") =>
-  `<section class="${cls}" style="--tone:${color}">${body}</section>`;
+const box = (body, cls = "", color = "var(--accent)", key) =>
+  `<section class="${cls}" ${historyAttr(key)} style="--tone:${color}">${body}</section>`;
 const column = (...parts) => `<article>${parts.join("")}</article>`;
 const pair = (a, b) => `<div class="pair">${a}${b}</div>`;
-const chip = (i, l, v, on = false) =>
-  `<span class="chip ${on ? "lit" : ""}">${icon(i)}${l} <b>${v}</b></span>`;
+const chip = (i, l, v, on = false, key) =>
+  `<span ${historyAttr(key)} class="chip ${on ? "lit" : ""}">${icon(i)}${l} <b>${v}</b></span>`;
 const lead = (l, status, i) => `<h3>${l}<em>${status}</em>${icon(i)}</h3>`;
 const blue = "#38bdf8",
   mint = "#65d6b0",
@@ -81,7 +84,7 @@ const sleepColor = (v) =>
             ? "#9ccc65"
             : mint;
 const clamp = (x) => Math.min(1, Math.max(0, x));
-function dial(title, n, display, breaks, colors, tone) {
+function dial(title, n, display, breaks, colors, tone, key) {
   const angle = (x) =>
     180 * clamp((x - breaks[0]) / (breaks.at(-1) - breaks[0]));
   const arcs = colors
@@ -94,6 +97,7 @@ function dial(title, n, display, breaks, colors, tone) {
     `<svg viewBox="0 0 192 104" class="dial" role="img" aria-label="${title} ${display}"><g stroke-width="24" fill="none" opacity="${n == null ? 0.25 : 1}">${arcs}</g>${n == null ? "" : `<path transform="rotate(${angle(n)} 96 96)" fill="white" stroke="#101318" stroke-width="1.5" d="M30 92 Q39 96 30 100 L9 96Z"/>`}<text x="96" y="93" font-size="${Math.min(26, 208 / Math.max(display.length, 1))}" text-anchor="middle">${display}</text></svg>${title}`,
     "dialcard",
     tone,
+    key,
   );
 }
 function chartSVG(series, zone, { mini = false, compare = false } = {}) {
@@ -237,18 +241,53 @@ function chartSVG(series, zone, { mini = false, compare = false } = {}) {
   return `<svg class="${mini ? "spark" : "plot"}" viewBox="0 0 400 ${mini ? 60 : 264}" preserveAspectRatio="${mini ? "none" : "xMidYMid meet"}" role="img" aria-label="${series.map((s) => s.name).join(", ")}">${grid}${paths}</svg>`;
 }
 function plot(title, series, zone, options = {}) {
+  const keys = [...new Set(series.map((s) => s.key).filter(Boolean))].join(" ");
   return box(
-    `<h5>${title}</h5><div class="legend">${series.map((s) => `<div style="--ink:${s.color}"><strong>${s.value}</strong><small>${s.name}</small></div>`).join("")}</div>${chartSVG(series, zone, options)}${options.extra || ""}`,
+    `<h5>${title}</h5><div class="legend">${series.map((s) => `<div ${historyAttr(keys.includes(" ") ? s.key : null)} style="--ink:${s.color}"><strong>${s.value}</strong><small>${s.name}</small></div>`).join("")}</div>${chartSVG(series, zone, options)}${options.extra || ""}`,
     "chart",
+    undefined,
+    keys,
   );
 }
 class WeatherSight extends HTMLElement {
   page = 0;
   cache = new Map();
   cards = new Map();
+  openHistory(event) {
+    if (
+      event.defaultPrevented ||
+      event.target.closest?.("button, a, details, [data-slot]")
+    )
+      return false;
+    const link = event.target.closest?.("[data-history]");
+    if (!link || link.getAttribute("role") !== "link") return false;
+    const ids = this.historyIds(link);
+    if (!ids.length) return false;
+    event.preventDefault();
+    const query = new URLSearchParams({ entity_id: ids.join(","), back: "1" });
+    history.pushState(null, "", "/history?" + query);
+    window.dispatchEvent(
+      new CustomEvent("location-changed", { detail: { replace: false } }),
+    );
+    return true;
+  }
+  historyIds(link) {
+    return [
+      ...new Set(
+        link.dataset.history
+          .split(" ")
+          .map((key) => this.ids[key])
+          .filter((id) => id && this.h.states[id]),
+      ),
+    ];
+  }
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.shadowRoot.addEventListener("keydown", (event) => {
+      if (!event.repeat && ["Enter", " "].includes(event.key))
+        this.openHistory(event);
+    });
   }
   set panel(p) {
     if (this.cfg === p?.config) return;
@@ -293,10 +332,11 @@ class WeatherSight extends HTMLElement {
     if (!this.isConnected || !this.h || !this.cfg?.sources) return;
     this.ids = this.cfg.sources;
     this.ready = true;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.2.1", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.3.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
     this.menu();
     this.shadowRoot.removeEventListener("click", this.clickHandler);
     this.clickHandler = (e) => {
+      if (this.openHistory(e)) return;
       const b = e.target.closest?.("button");
       if (!b) return;
       if (b.dataset.page != null) {
@@ -576,11 +616,12 @@ class WeatherSight extends HTMLElement {
           ? "Just updated"
           : m + " min since update";
     };
-    const metric = (i, label, v, c = "var(--tone)") =>
-      row(`<span style="color:${c}">${icon(i)}</span>${label}`, v);
-    const tile = (i, label, v, c) =>
-      box(`${icon(i)}<div>${label}<small>${v}</small></div>`, "tile", c);
+    const metric = (i, label, v, c = "var(--tone)", key) =>
+      row(`<span style="color:${c}">${icon(i)}</span>${label}`, v, key);
+    const tile = (i, label, v, c, key) =>
+      box(`${icon(i)}<div>${label}<small>${v}</small></div>`, "tile", c, key);
     const series = (k, name, color, right = false) => ({
+      key: k,
       name,
       color,
       right,
@@ -592,9 +633,16 @@ class WeatherSight extends HTMLElement {
         `<div class="metric" title="${age(k)}">${label}${icon(i)}</div><strong>${value(k)}</strong>${chartSVG([series(k, label, color)], zone, { mini: true })}`,
         "mini",
         color,
+        k,
       );
-    const bool = (i, l, v) =>
-      chip(i, l, v === true ? "yes" : v === false ? "no" : "—", v === true);
+    const bool = (i, l, v, key) =>
+      chip(
+        i,
+        l,
+        v === true ? "yes" : v === false ? "no" : "—",
+        v === true,
+        key,
+      );
     const tone =
       storm === "All clear"
         ? mint
@@ -609,9 +657,10 @@ class WeatherSight extends HTMLElement {
         storm,
         storm === "All clear" ? "weather-sunny" : "weather-lightning-rainy",
       ) +
-        `<div class="summary"><div><h2>${value("pressure_forecast")}</h2><small>${value("pressure_tendency")}</small></div><div class="change">${change == null ? "—" : (change > 0 ? "+" : "") + fmt(change) + "<small> hPa</small>"}<label>3 h change</label></div></div><footer>${bool("trending-down", "Falling", change == null ? null : change <= -1.6)}${bool("weather-lightning", "Thunder 6h", thunder)}${bool("weather-rainy", "Rain 6h", rain)}</footer>`,
+        `<div class="summary"><div><h2 data-history="pressure_forecast">${value("pressure_forecast")}</h2><small data-history="pressure_tendency">${value("pressure_tendency")}</small></div><div class="change" data-history="pressure_change_3h">${change == null ? "—" : (change > 0 ? "+" : "") + fmt(change) + "<small> hPa</small>"}<label>3 h change</label></div></div><footer>${bool("trending-down", "Falling", change == null ? null : change <= -1.6, "pressure_change_3h")}${bool("weather-lightning", "Thunder 6h", thunder, "outlook")}${bool("weather-rainy", "Rain 6h", rain, "outlook")}</footer>`,
       "watch",
       tone,
+      "storm_watch outlook",
     );
     const comfort =
       {
@@ -622,7 +671,13 @@ class WeatherSight extends HTMLElement {
         Muggy: orange,
         Oppressive: red,
       }[state("room_comfort")] || grey;
-    const adviceTile = tile("window-open-variant", "Sleep advice", tip, blue);
+    const adviceTile = tile(
+      "window-open-variant",
+      "Sleep advice",
+      tip,
+      blue,
+      "sleep_advice aht20_temperature outdoor_temperature",
+    );
     const sleepDial = (k, name) =>
       dial(
         name,
@@ -631,6 +686,7 @@ class WeatherSight extends HTMLElement {
         [0, 20, 40, 60, 80, 100],
         [red, orange, "#fdd835", "#9ccc65", "#43a047"],
         sleepColor(number(state(k))),
+        k,
       );
     let body = "";
     if (p === 0) {
@@ -641,6 +697,7 @@ class WeatherSight extends HTMLElement {
             l + " warning",
             state(k) === "on" ? "Active" : state(k) === "off" ? "Clear" : "—",
             state(k) === "on" ? red : grey,
+            k,
           ),
         )
         .join("");
@@ -655,7 +712,12 @@ class WeatherSight extends HTMLElement {
         column(
           heading("Weather forecast", "weather-cloudy-clock"),
           watch,
-          box(`<div class="daily">${this.forecast()}</div>`, "native", blue),
+          box(
+            `<div class="daily">${this.forecast()}</div>`,
+            "native",
+            blue,
+            "weather",
+          ),
           spark(outside, "Outdoor Temp", "thermometer", blue),
           pair(
             spark(indoor, "Indoor Temp", "thermometer", "#ff9a3c"),
@@ -672,12 +734,14 @@ class WeatherSight extends HTMLElement {
             "Indoor comfort",
             value("room_comfort"),
             comfort,
+            "room_comfort",
           ),
           tile(
             "sleep",
             "Sleep comfort now",
             value("sleep_comfort_rating"),
             mint,
+            "sleep_comfort_score sleep_comfort_rating",
           ),
           adviceTile,
           heading("Wind map", "weather-windy"),
@@ -690,20 +754,28 @@ class WeatherSight extends HTMLElement {
           heading("Sky and warnings", "alert-outline"),
           box(
             "<h3>Sun and moon</h3>" +
-              metric("weather-sunny", "Sun", value("sun"), amber) +
+              metric("weather-sunny", "Sun", value("sun"), amber, "sun") +
               metric(
                 "weather-sunset-up",
                 "Next sunrise",
                 time(attr("sun", "next_rising")),
                 amber,
+                "sun",
               ) +
               metric(
                 "weather-sunset-down",
                 "Next sunset",
                 time(attr("sun", "next_setting")),
                 amber,
+                "sun",
               ) +
-              metric("weather-night", "Moon phase", value("moon"), "#818cf8"),
+              metric(
+                "weather-night",
+                "Moon phase",
+                value("moon"),
+                "#818cf8",
+                "moon",
+              ),
             "list",
             "#818cf8",
           ),
@@ -719,6 +791,7 @@ class WeatherSight extends HTMLElement {
           `<div class="summary"><div><h2>${value("sleep_comfort_rating")}</h2><label>Live bedroom rating</label><small>Based on your temperature band, dew point and humidity</small></div><div class="ring" style="--progress:${clamp(n / 100) * 100}%"><div>${fmt(n)}<small> pts</small><label>of 100</label></div></div></div><footer>${chip("thermometer", "Temp", value(indoor))}${chip("water-thermometer", "Dew pt", value("dew_point"))}${chip("water-percent", "RH", value(rh))}</footer>`,
         "sleep",
         sleepColor(n),
+        score,
       );
       const factors = [
         ["Temperature", "temperature", 40, orange],
@@ -742,6 +815,7 @@ class WeatherSight extends HTMLElement {
             : `<h2>${fmt(night)}<small> / 100</small></h2>Weakest: <b>${a("weakest_factor")}</b><small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}% · Swing ${a("temperature_swing")} °C · Change ${a("temperature_rise")} °C</small><footer class="pair factors">${factors}</footer>`),
         "summarycard",
         sleepColor(night),
+        last,
       );
       body =
         column(
@@ -756,7 +830,7 @@ class WeatherSight extends HTMLElement {
               ["absolute_humidity", "Absolute Humidity", "eye"],
               ["room_comfort", "Indoor comfort", "water-percent"],
             ]
-              .map(([k, l, i]) => metric(i, l, value(k)))
+              .map(([k, l, i]) => metric(i, l, value(k), undefined, k))
               .join(""),
             "list",
             comfort,
@@ -769,6 +843,7 @@ class WeatherSight extends HTMLElement {
               [0, 30, 60, 85, 100],
               [blue, "#43a047", "#fdd835", red],
               mint,
+              rh,
             ),
             sleepDial(score, "Sleep comfort score"),
           ),
@@ -798,6 +873,8 @@ class WeatherSight extends HTMLElement {
                         ? "Temperature " + l
                         : "Humidity " + l,
                       value("room_" + k + "_24h_" + l),
+                      undefined,
+                      "room_" + k + "_24h_" + l,
                     ),
                   )
                   .join(""),
@@ -847,26 +924,48 @@ class WeatherSight extends HTMLElement {
               "gauge",
               "Atmospheric Pressure",
               value("atmospheric_pressure"),
+              undefined,
+              "atmospheric_pressure",
             ) +
-              metric("gauge", "Sea Level Pressure", value(slp)) +
+              metric(
+                "gauge",
+                "Sea Level Pressure",
+                value(slp),
+                undefined,
+                slp,
+              ) +
               metric(
                 "gauge",
                 "Change over 3 hours",
                 value("pressure_change_3h"),
+                undefined,
+                "pressure_change_3h",
               ) +
               metric(
                 "arrow-up-bold",
                 "24h high",
                 value("sea_level_pressure_24h_high"),
+                undefined,
+                "sea_level_pressure_24h_high",
               ) +
               metric(
                 "arrow-down-bold",
                 "24h low",
                 value("sea_level_pressure_24h_low"),
+                undefined,
+                "sea_level_pressure_24h_low",
               ),
             "list",
           ),
-          dial("Sea level pressure", v, pressureText, stops, colors, amber),
+          dial(
+            "Sea level pressure",
+            v,
+            pressureText,
+            stops,
+            colors,
+            amber,
+            slp,
+          ),
           box(
             lead(
               "Barometer reading",
@@ -880,6 +979,7 @@ class WeatherSight extends HTMLElement {
               `<div class="summary"><h2>${pressureText}</h2><small>${v == null ? "Waiting for sensor" : band(v) + " · " + ["under 990", "990–1005", "1005–1015", "1015–1025", "1025+"][idx] + " hPa"}</small></div><div class="scale">${v == null ? "" : `<i style="left:${clamp((v - 980) / 60) * 100}%"></i>`}${stops.map((t) => `<small style="left:${(t - 980) / 0.6}%">${t}</small>`).join("")}</div>`,
             "pressure",
             v == null ? grey : [red, orange, amber, mint, blue][idx],
+            slp,
           ),
         ) +
         column(
@@ -892,6 +992,7 @@ class WeatherSight extends HTMLElement {
               {
                 name: "Sea level",
                 pressureTrend: true,
+                key: slp,
                 rows: data[slp],
                 color: "#83b8db",
                 value: pressureText,
@@ -927,12 +1028,14 @@ class WeatherSight extends HTMLElement {
               list.map(([t, v]) => [t, v]),
               hi,
               unit,
+              { key: k },
             ),
             line(
               "Low",
               list.map(([t, , v]) => [t, v]),
               lo,
               unit,
+              { key: k },
             ),
           ],
           zone,
@@ -959,7 +1062,7 @@ class WeatherSight extends HTMLElement {
                 sleep.map(([t, v]) => [t, v]),
                 purple,
                 "pts",
-                { bar: true },
+                { bar: true, key: score },
               ),
             ],
             zone,
@@ -983,14 +1086,14 @@ class WeatherSight extends HTMLElement {
                 scores.map(([t, v]) => [t, v]),
                 "#9768dc",
                 "pts",
-                { bar: true },
+                { bar: true, key: last },
               ),
               line(
                 "Your rating (1 bad, 3 good)",
                 rates.map(([t, v]) => [t, v]),
                 amber,
                 "",
-                { right: true },
+                { right: true, key: "sleep_rating_value" },
               ),
             ],
             zone,
@@ -1017,11 +1120,30 @@ class WeatherSight extends HTMLElement {
               "Connection",
               st === "on" ? "Connected" : st === "off" ? "Offline" : "Unknown",
               st === "on" ? mint : grey,
+              "status",
             ) +
-              metric("wifi", "WiFi signal", value(wifi)) +
-              metric("timer-outline", "Uptime", value("uptime")) +
-              metric("restart", "Last restart", value("last_restart")) +
-              metric("ip-network-outline", "IP address", value("ip_address")),
+              metric("wifi", "WiFi signal", value(wifi), undefined, wifi) +
+              metric(
+                "timer-outline",
+                "Uptime",
+                value("uptime"),
+                undefined,
+                "uptime",
+              ) +
+              metric(
+                "restart",
+                "Last restart",
+                value("last_restart"),
+                undefined,
+                "last_restart",
+              ) +
+              metric(
+                "ip-network-outline",
+                "IP address",
+                value("ip_address"),
+                undefined,
+                "ip_address",
+              ),
             "list",
           ),
         ) +
@@ -1034,6 +1156,7 @@ class WeatherSight extends HTMLElement {
             [-100, -80, -70, -60, -30],
             [red, orange, "#fdd835", "#43a047"],
             mint,
+            wifi,
           ),
           plot(
             "WiFi signal, 24 hours",
@@ -1089,13 +1212,26 @@ class WeatherSight extends HTMLElement {
         (p === 2 && /pressure|storm|watch/i.test(a)),
     );
     template.innerHTML =
-      `<div class="alerts">${notices.length ? box(notices.map((a, i) => `<aside role="alert" class="${i ? "caution" : ""}">${icon(i ? "alert-outline" : "alert-circle-outline")}${a}</aside>`).join(""), "notice", red) : ""}</div>` +
+      `<div class="alerts" aria-live="polite">${notices.length ? box(notices.map((a, i) => `<aside ${historyAttr(Object.keys(warnings).find((k) => warnings[k] === a) || (a.startsWith("Station offline") ? "status" : "storm_watch outlook"))} class="${i ? "caution" : ""}">${icon(i ? "alert-outline" : "alert-circle-outline")}${a}</aside>`).join(""), "notice", red) : ""}</div>` +
       body +
       (this.error
         ? '<aside>History unavailable. Check Recorder and permissions. <button id="retry">Retry</button></aside>'
         : this.loading
           ? "<small>Loading history…</small>"
           : "");
+    for (const link of template.content.querySelectorAll("[data-history]")) {
+      const ids = this.historyIds(link);
+      if (!ids.length) continue;
+      const names = ids.map(
+        (id) =>
+          this.h.states[id].attributes.friendly_name ||
+          id.split(".")[1].replaceAll("_", " "),
+      );
+      link.tabIndex = 0;
+      link.setAttribute("role", "link");
+      link.title = "View history · " + names.join(", ");
+      link.setAttribute("aria-label", link.title);
+    }
     // Keep the native map and controls mounted during station updates.
     function patch(parent, source) {
       let i = 0;
