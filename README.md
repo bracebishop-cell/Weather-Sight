@@ -4,7 +4,7 @@
 
 # Weather Sight
 
-**Track approaching storms, compare indoor and outdoor conditions, and see how your room changes overnight.**
+**Track approaching storms, compare indoor and outdoor conditions, and estimate sleep quality from bedroom conditions at any hour.**
 
 [![Latest release](https://img.shields.io/github/v/release/bracebishop-cell/Weather-Sight?color=14aa95&label=release)](https://github.com/bracebishop-cell/Weather-Sight/releases/latest)
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-2025.12.5%2B-168abb)](https://www.home-assistant.io/)
@@ -26,7 +26,7 @@ On a phone, use the five icons along the top to switch views. Tap the three dots
 
 ## Quick start
 
-Weather Sight adds a sidebar panel to Home Assistant. It reads your existing weather entity, station sensors and helpers. **Keep your current templates and helpers enabled** for pressure trends, overnight scores and sleep controls. The panel needs no additional dashboard YAML.
+Weather Sight adds a sidebar panel to Home Assistant. It reads your existing weather entity, station sensors and helpers. The built-in sleep engine works without a timetable or overnight templates. Keep your pressure helpers enabled. The panel needs no additional dashboard YAML.
 
 1. Open the repository using a button above. In HACS you can also add `https://github.com/bracebishop-cell/Weather-Sight` as a custom repository in the **Integration** category.
 2. Download **Weather Sight** and restart Home Assistant.
@@ -42,9 +42,9 @@ Prefer a manual install? Download the versioned **Weather Sight** ZIP from the [
 | View | What you can check |
 | --- | --- |
 | **Overview** | Compare indoor and outdoor temperatures, check the next six hours for rain or thunder, and open the optional wind map. |
-| **Indoor** | Review humidity, dew point, ventilation advice and overnight comfort. Rate last night and adjust your existing sleep targets. |
+| **Indoor** | See the rolling sleep estimate, room score, advice and temperature targets. Record and rate sessions of your choice. |
 | **Barometer** | Follow sea-level pressure over 48 hours and compare the station’s three-hour change with an independent estimate. |
-| **History** | Review seven days of weather and comfort trends. Compare overnight scores with your own ratings over 14 days. |
+| **History** | Review seven days of weather and comfort trends. |
 | **Device** | Check connectivity, Wi-Fi history, uptime and the last update for each source. |
 
 ## How Weather Sight handles incomplete data
@@ -62,7 +62,7 @@ Prefer a manual install? Download the versioned **Weather Sight** ZIP from the [
 Weather Sight checks 43 predefined entity IDs. Use **Configure** to select equivalent entities or clear unused fields. Missing sensors leave the other views available.
 
 - Choose a weather provider with **hourly and daily forecasts**. Outdoor dew point is needed for ventilation advice.
-- Enable **History** and **Recorder** and retain at least 14 days for the full score comparison.
+- Enable **History** and **Recorder** and retain at least 7 days for the weekly charts.
 - Install **Weather Radar Card** only if you want the wind map. Opening the map can share the selected area with external map services.
 
 [Source requirements and helper settings](docs/configuration.md)
@@ -74,3 +74,9 @@ Update through HACS or replace only the `weather_sight` folder with the latest m
 If the panel is missing or charts are blank, start with the [troubleshooting guide](docs/troubleshooting.md). When reporting a problem, include your Home Assistant and Weather Sight versions and remove personal details from screenshots and logs.
 
 [Report a bug](https://github.com/bracebishop-cell/Weather-Sight/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/bracebishop-cell/Weather-Sight/issues/new?template=feature_request.yml) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+## Sleep comfort
+
+Open **Indoor** to see how suitable the bedroom is for sleep right now. The estimated sleep quality uses the latest hour of conditions after a 15-minute warm-up. It runs day and night without requiring a schedule or a session. It cannot tell whether someone slept or measure sleep stages.
+
+Use **Record session** to save a specific period and rate it afterwards. Enable personalisation in **Configure** to use ratings from similar conditions. [How the estimates work](docs/architecture.md#sleep-estimates)

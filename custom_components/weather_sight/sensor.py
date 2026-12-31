@@ -3,19 +3,28 @@
 import asyncio
 import logging
 from datetime import timedelta
+
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
     UpdateFailed,
 )
 from homeassistant.util import dt
-from homeassistant.exceptions import HomeAssistantError
+
 from .const import DOMAIN, SOURCES
 from .forecast import outlook
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(
+        [
+            Comfort(entry, "quality", "estimated sleep quality"),
+            Comfort(entry, "live", "sleep comfort"),
+            Comfort(entry, "report", "last sleep session"),
+        ]
+    )
     source = entry.options.get("weather", SOURCES["weather"])
     if not source:
         return
@@ -83,3 +92,26 @@ class Outlook(CoordinatorEntity, SensorEntity):
         if d.get("rain") is None or d.get("thunder") is None:
             return "Incomplete forecast"
         return "No rain or thunder indicated"
+
+
+class Comfort(CoordinatorEntity, SensorEntity):
+    _attr_icon = "mdi:sleep"
+    _attr_native_unit_of_measurement = "pts"
+    _attr_suggested_display_precision = 2
+    _unrecorded_attributes = frozenset({"recent"})
+
+    def __init__(self, entry, key, name):
+        super().__init__(entry.runtime_data)
+        self.key = key
+        self._attr_name = "Weather Sight " + name
+        self._attr_unique_id = entry.entry_id + "_" + key
+
+    @property
+    def native_value(self):
+        return self.coordinator.data[self.key].get(
+            "estimate" if self.key == "quality" else "score"
+        )
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.data[self.key]
