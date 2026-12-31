@@ -20,7 +20,9 @@
 
 ![Weather Sight overview showing indoor and outdoor temperatures, storm watch, daily forecast, warnings and temperature charts](https://raw.githubusercontent.com/bracebishop-cell/Weather-Sight/main/assets/screenshots/overview.png)
 
-*Overview with simulated station readings. Home Assistant supplies the daily forecast card when installed.*
+*Overview with simulated readings. The installed panel uses your Home Assistant forecast card. Preview icons by [Pictogrammers](https://pictogrammers.com/library/mdi/) under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).*
+
+On a phone, use the five icons along the top to switch views. Tap the three dots to see the version and station status. On desktop, the same views show labels and place related cards side by side.
 
 ## Quick start
 

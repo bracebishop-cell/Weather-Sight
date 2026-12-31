@@ -9,7 +9,7 @@ import {
   band,
   delta,
   daily,
-} from "./math.js?v=0.1.0";
+} from "./math.js?v=0.2.0";
 const esc = (x) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
@@ -32,67 +32,206 @@ const queries = [
   [336, last, "sleep_rating_value"],
   [24, wifi],
 ];
-const card = (title, body, cls = "") =>
-  `<section class="${cls}"><h3>${title}</h3>${body}</section>`;
+const card = (title, body, cls = "") => box(`<h3>${title}</h3>${body}`, cls);
 const row = (l, v) => `<div class="row"><span>${l}</span><b>${v}</b></div>`;
 const slot = (id) => `<div data-slot="${id}"></div>`;
-function graph(data, labels, zone) {
-  if (data.length > 500) {
-    const size = Math.ceil(data.length / 400),
-      points = [];
-    for (let i = 0; i < data.length; i += size) {
-      const block = data.slice(i, i + size);
-      points.push([
-        block[0][0],
-        ...labels.map((_, j) => {
-          const a = block.map((r) => r[j + 1]).filter(Number.isFinite);
-          return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-        }),
-      ]);
-    }
-    data = points;
-  }
-  const values = data.flatMap((a) => a.slice(1)).filter(Number.isFinite);
-  if (!values.length) return "<small>No recorded samples available</small>";
-  let lo = Math.min(...values),
-    hi = Math.max(...values);
-  const time = (t) =>
-    typeof t === "string"
-      ? t
-      : new Date(t).toLocaleTimeString("en-GB", {
-          timeZone: zone,
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-  const first = data[0][0],
-    end = data.at(-1)[0];
-  const x = (t, i) =>
-    8 +
-    384 *
-      (typeof t === "string"
-        ? i / Math.max(1, data.length - 1)
-        : (t - first) / (end - first || 1));
-  const y = (v) => 99 - (hi === lo ? 44 : (90 * (v - lo)) / (hi - lo));
-  const paths = labels
-    .map((l, j) => {
-      let d = "",
-        pen = false,
-        dots = "";
-      data.forEach(([t, ...vs], i) => {
-        const v = vs[j];
-        if (v == null) {
-          if (typeof t === "string" || labels.length === 1) pen = false;
-          return;
-        }
-        const point = `${x(t, i).toFixed(1)} ${y(v).toFixed(1)}`;
-        d += (pen ? "L" : "M") + point;
-        pen = true;
-        dots += `<circle cx="${x(t, i)}" cy="${y(v)}" r="${data.length < 20 ? 4 : 1.6}"><title>${time(t)} · ${l} ${fmt(v)}</title></circle>`;
+const icon = (name) =>
+  `<ha-icon aria-hidden="true" icon="mdi:${name}"></ha-icon>`;
+const icons = [
+  "weather-cloudy",
+  "home-thermometer-outline",
+  "gauge",
+  "chart-line",
+  "memory",
+];
+const heading = (name, i) => `<h4>${icon(i)}${name}</h4>`;
+const box = (body, cls = "", color = "var(--accent)") =>
+  `<section class="${cls}" style="--tone:${color}">${body}</section>`;
+const column = (...parts) => `<article>${parts.join("")}</article>`;
+const pair = (a, b) => `<div class="pair">${a}${b}</div>`;
+const chip = (i, l, v, on = false) =>
+  `<span class="chip ${on ? "lit" : ""}">${icon(i)}${l} <b>${v}</b></span>`;
+const lead = (l, status, i) => `<h3>${l}<em>${status}</em>${icon(i)}</h3>`;
+const blue = "#38bdf8",
+  mint = "#65d6b0",
+  amber = "#ffb300",
+  orange = "#ff830d",
+  red = "#ff5457",
+  purple = "#a78bfa",
+  grey = "#94a3b8";
+const sleepColor = (v) =>
+  v == null
+    ? grey
+    : v < 20
+      ? red
+      : v < 40
+        ? orange
+        : v < 60
+          ? amber
+          : v < 80
+            ? "#9ccc65"
+            : mint;
+const clamp = (x) => Math.min(1, Math.max(0, x));
+function dial(title, n, display, breaks, colors, tone) {
+  const angle = (x) =>
+    180 * clamp((x - breaks[0]) / (breaks.at(-1) - breaks[0]));
+  const arcs = colors
+    .map(
+      (c, i) =>
+        `<path d="M18 96 A78 78 0 0 1 174 96" pathLength="180" stroke="${c}" stroke-dasharray="${angle(breaks[i + 1]) - angle(breaks[i])} 360" stroke-dashoffset="${-angle(breaks[i])}"/>`,
+    )
+    .join("");
+  return box(
+    `<svg viewBox="0 0 192 104" class="dial" role="img" aria-label="${title} ${display}"><g stroke-width="24" fill="none" opacity="${n == null ? 0.25 : 1}">${arcs}</g>${n == null ? "" : `<path transform="rotate(${angle(n)} 96 96)" fill="white" stroke="#101318" stroke-width="1.5" d="M30 92 Q39 96 30 100 L9 96Z"/>`}<text x="96" y="93" font-size="${display.length > 8 ? 20 : 26}" text-anchor="middle">${display}</text></svg>${title}`,
+    "dialcard",
+    tone,
+  );
+}
+function chartSVG(series, zone, { mini = false, compare = false } = {}) {
+  const points = series.flatMap((s) =>
+    s.rows.filter((x) => Number.isFinite(x[1])),
+  );
+  if (!points.length)
+    return '<small class="empty">No recorded samples available</small>';
+  const daily = typeof points[0][0] === "string";
+  const all = series.flatMap((s) => s.rows.map(([t]) => t));
+  const dates = daily ? [...new Set(all)].sort() : [];
+  const first = daily ? 0 : all.reduce((a, b) => Math.min(a, b), Infinity);
+  const end = daily
+    ? dates.length - 1
+    : all.reduce((a, b) => Math.max(a, b), -Infinity);
+  const left = mini ? 1 : 45,
+    right = mini ? 399 : series.some((s) => s.right) ? 364 : 389,
+    top = mini ? 3 : 12,
+    bottom = mini ? 56 : 230;
+  const x = (t) =>
+    left +
+    ((right - left) *
+      ((daily ? dates.indexOf(t) : t) - first + (daily ? 0.5 : 0))) /
+      (end - first + (daily ? 1 : 0) || 1);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: daily ? "UTC" : zone,
+    day: "numeric",
+    month: "short",
+  });
+  const label = (t) =>
+    daily
+      ? /^\d{4}-\d{2}-\d{2}$/.test(t)
+        ? day.format(new Date(t + "T12:00:00Z"))
+        : esc(t)
+      : end - first > 25 * hour
+        ? day.format(t) + " " + time.format(t)
+        : time.format(t);
+  const axis = (rightAxis) => {
+    const values = series
+      .filter((s) => !!s.right === rightAxis)
+      .flatMap((s) => s.rows.map((p) => p[1]).filter(Number.isFinite));
+    const a = values.reduce((m, n) => Math.min(m, n), Infinity),
+      b = values.reduce((m, n) => Math.max(m, n), -Infinity);
+    const pad = Math.max(0.1, (b - a) * 0.07);
+    const min =
+      compare || !values.length || series.some((s) => s.bar && !rightAxis)
+        ? 0
+        : a - pad;
+    const max = compare
+      ? rightAxis
+        ? 3
+        : 100
+      : !values.length
+        ? 1
+        : Math.max(min + 0.1, b + pad);
+    return {
+      min,
+      max,
+      y: (v) => bottom - ((bottom - top) * (v - min)) / (max - min),
+    };
+  };
+  const axes = [axis(false), axis(true)];
+  let grid = "";
+  if (!mini) {
+    for (let i = 0; i <= 4; i++) {
+      const yy = top + ((bottom - top) * i) / 4;
+      grid += `<path d="M${left} ${yy}H${right}" stroke="currentColor" opacity=".13" stroke-dasharray="3 4"/>`;
+      axes.forEach(({ min, max }, j) => {
+        if (j && !series.some((s) => s.right)) return;
+        grid += `<text x="${j ? right + 6 : left - 7}" y="${yy + 4}" text-anchor="${j ? "start" : "end"}">${(max - ((max - min) * i) / 4).toFixed(max - min > 15 ? 0 : 1)}</text>`;
       });
-      return `<g color="${j ? "#f79750" : "var(--sky)"}" fill="currentColor"><path stroke="currentColor" stroke-width="2" fill="none" d="${d}"/>${dots}</g>`;
+    }
+    const count = daily
+      ? 3
+      : end - first > 25 * hour
+        ? 2
+        : end === first
+          ? 0
+          : 4;
+    for (let i = 0; i <= count; i++) {
+      const t = daily
+        ? dates[Math.round((end * i) / count)]
+        : first + ((end - first) * i) / (count || 1);
+      grid += `<text x="${x(t)}" y="253" text-anchor="${i === 0 ? "start" : i === count ? "end" : "middle"}">${label(t)}</text>`;
+    }
+  }
+  const paths = series
+    .map(({ name, rows, color, right: r, bar, pressureTrend }) => {
+      if (pressureTrend) {
+        const { min, max } = axes[0];
+        const stops = [
+          [990, red],
+          [1005, orange],
+          [1015, "#43a047"],
+          [1025, blue],
+        ];
+        const segments = stops
+          .map(
+            ([v, c]) =>
+              `<stop offset="${clamp((v - min) / (max - min))}" stop-color="${c}"/>`,
+          )
+          .join("");
+        grid += `<defs><linearGradient id="pressure-gradient" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${bottom}" y2="${top}">${segments}</linearGradient></defs>`;
+        color = "url(#pressure-gradient)";
+      }
+      const { y } = axes[r ? 1 : 0];
+      let d = "",
+        marks = "",
+        pen = false;
+      const step = Math.ceil(rows.length / 480) || 1;
+      for (let i = 0; i < rows.length; i += step) {
+        const block = rows.slice(i, i + step),
+          t = block[0][0];
+        const vals = block.map((p) => p[1]).filter(Number.isFinite);
+        if (!vals.length) {
+          pen = false;
+          continue;
+        }
+        const v = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const xx = x(t).toFixed(2),
+          yy = y(v).toFixed(2);
+        const title = `<title>${label(t)} · ${name} ${fmt(v)}</title>`;
+        if (bar) {
+          const width = (0.7 * (right - left)) / dates.length;
+          marks += `<rect x="${xx - width / 2}" width="${width}" y="${yy}" height="${Math.max(0, bottom - yy)}" rx="2">${title}</rect>`;
+          continue;
+        }
+        d += (pen ? "L" : "M") + xx + " " + yy;
+        pen = true;
+        if (!mini || rows.length === 1)
+          marks += `<circle cx="${xx}" cy="${yy}" r="${daily || rows.length === 1 ? 3 : 4}" fill-opacity="${daily || rows.length === 1 ? 1 : 0}">${title}</circle>`;
+      }
+      return `<g fill="${color}"><path d="${d}" stroke="${color}" stroke-width="${mini ? 1.6 : 2.5}" stroke-linejoin="round" fill="none"/>${marks}</g>`;
     })
     .join("");
-  return `<small>${labels.join("  /  ")} · ${fmt(lo)} – ${fmt(hi)}</small><svg viewBox="0 0 400 108" role="img" aria-label="${labels.join(" and ")}"><path stroke="currentColor" opacity=".12" d="M0 10H400M0 55H400M0 100H400"/>${paths}</svg><small class="ends">${time(first)}<span>${time(end)}</span></small>`;
+  return `<svg class="${mini ? "spark" : "plot"}" viewBox="0 0 400 ${mini ? 60 : 264}" preserveAspectRatio="${mini ? "none" : "xMidYMid meet"}" role="img" aria-label="${series.map((s) => s.name).join(", ")}">${grid}${paths}</svg>`;
+}
+function plot(title, series, zone, options = {}) {
+  return box(
+    `<h5>${title}</h5><div class="legend">${series.map((s) => `<div style="--ink:${s.color}"><strong>${s.value}</strong><small>${s.name}</small></div>`).join("")}</div>${chartSVG(series, zone, options)}${options.extra || ""}`,
+    "chart",
+  );
 }
 class WeatherSight extends HTMLElement {
   page = 0;
@@ -144,7 +283,7 @@ class WeatherSight extends HTMLElement {
     if (!this.isConnected || !this.h || !this.cfg?.sources) return;
     this.ids = this.cfg.sources;
     this.ready = true;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.1.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt=""><strong>Weather Sight</strong><small></small></header><nav>${views.map((v, i) => `<button data-page="${i}">${v}</button>`).join("")}</nav><main></main>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.2.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt=""><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
     this.menu();
     this.shadowRoot.removeEventListener("click", this.clickHandler);
     this.clickHandler = (e) => {
@@ -154,6 +293,11 @@ class WeatherSight extends HTMLElement {
         this.page = +b.dataset.page;
         this.draw();
         this.scrollTop = 0;
+      }
+      if (b.id === "more") {
+        const info = this.shadowRoot.querySelector("#info");
+        info.hidden = !info.hidden;
+        b.setAttribute("aria-expanded", String(!info.hidden));
       }
       if (b.id === "map") {
         this.map = true;
@@ -275,10 +419,7 @@ class WeatherSight extends HTMLElement {
             ) +
             " " +
             esc(this.unit(k));
-    const rows = (items) =>
-      Object.entries(items)
-        .map(([k, l]) => row(l, value(k)))
-        .join("");
+
     const time = (a) =>
       Number.isFinite(Date.parse(a))
         ? new Date(a).toLocaleString("en-GB", {
@@ -342,292 +483,497 @@ class WeatherSight extends HTMLElement {
     else if (state("storm_watch") === "Watch the sky")
       alerts.push("Original station warning · watch the sky");
     if (st === "off") alerts.unshift("Station offline · readings may be stale");
-    const watch = card(
-      "Storm watch",
-      `<h2 class="${storm === "All clear" ? "good" : storm ? "warn" : ""}">${storm}</h2>` +
-        rows({
-          pressure_forecast: "Outlook",
-          pressure_tendency: "Trend",
-          pressure_change_3h: "Change · 3 h",
-        }) +
-        Object.entries({
-          pressure_falling: "Pressure falling",
-          rain_expected: "Rain · 6 h",
-          thunder_expected: "Thunder · 6 h",
-        })
-          .map(([k, l]) => {
-            const a =
-              k === "pressure_falling"
-                ? change == null
-                  ? null
-                  : change <= -1.6
-                : k === "rain_expected"
-                  ? rain
-                  : thunder;
-            return row(l, a === true ? "Yes" : a === false ? "No" : "—");
-          })
-          .join(""),
-    );
-    const chart = (k, label, hours) =>
-      card(
-        label + " · " + hours + " h",
-        graph(data[k], [esc(this.unit(k)) || label], zone),
-      );
-    const gauge = (k, lo, hi) => {
-      const n = number(state(k));
-      return n == null
-        ? ""
-        : `<meter min="${lo}" max="${hi}" value="${n}" aria-label="${k}"></meter>`;
-    };
     const age = (k) => {
-      const s = this.state(k),
-        m = Math.floor(
-          (now - Date.parse(s?.last_reported || s?.last_updated)) / 60000,
-        );
-      return Number.isFinite(m)
-        ? m < 1
+      const m = Math.floor(ageMs(k) / 60000);
+      return !Number.isFinite(m)
+        ? "Unavailable"
+        : m < 1
           ? "Just updated"
-          : m + " min since update"
-        : "Unavailable";
+          : m + " min since update";
     };
+    const metric = (i, label, v, c = "var(--tone)") =>
+      row(`<span style="color:${c}">${icon(i)}</span>${label}`, v);
+    const tile = (i, label, v, c) =>
+      box(`${icon(i)}<div>${label}<small>${v}</small></div>`, "tile", c);
+    const series = (k, name, color, right = false) => ({
+      name,
+      color,
+      right,
+      rows: data[k],
+      value: value(k),
+    });
+    const spark = (k, label, i, color) =>
+      box(
+        `<div class="metric" title="${age(k)}">${label}${icon(i)}</div><strong>${value(k)}</strong>${chartSVG([series(k, label, color)], zone, { mini: true })}`,
+        "mini",
+        color,
+      );
+    const bool = (i, l, v) =>
+      chip(i, l, v === true ? "yes" : v === false ? "no" : "—", v === true);
+    const tone =
+      storm === "All clear"
+        ? mint
+        : storm === "Watch the sky"
+          ? red
+          : storm === "Incomplete data"
+            ? grey
+            : amber;
+    const watch = box(
+      lead(
+        "Storm watch",
+        storm,
+        storm === "All clear" ? "weather-sunny" : "weather-lightning-rainy",
+      ) +
+        `<div class="summary"><div><h2>${value("pressure_forecast")}</h2><small>${value("pressure_tendency")}</small></div><div class="change">${change == null ? "—" : (change > 0 ? "+" : "") + fmt(change) + "<small> hPa</small>"}<label>3 h change</label></div></div><footer>${bool("trending-down", "Falling", change == null ? null : change <= -1.6)}${bool("weather-lightning", "Thunder 6h", thunder)}${bool("weather-rainy", "Rain 6h", rain)}</footer>`,
+      "watch",
+      tone,
+    );
+    const comfort =
+      {
+        __proto__: null,
+        Dry: blue,
+        Comfortable: mint,
+        Humid: amber,
+        Muggy: orange,
+        Oppressive: red,
+      }[state("room_comfort")] || grey;
+    const adviceTile = tile("window-open-variant", "Sleep advice", tip, blue);
+    const sleepDial = (k, name) =>
+      dial(
+        name,
+        number(state(k)),
+        value(k),
+        [0, 20, 40, 60, 80, 100],
+        [red, orange, "#fdd835", "#9ccc65", "#43a047"],
+        sleepColor(number(state(k))),
+      );
     let body = "";
     if (p === 0) {
+      const warn = Object.entries(warnings)
+        .map(([k, l]) =>
+          metric(
+            state(k) === "on" ? "alert-circle" : "circle-outline",
+            l + " warning",
+            state(k) === "on" ? "Active" : state(k) === "off" ? "Clear" : "—",
+            state(k) === "on" ? red : grey,
+          ),
+        )
+        .join("");
+      const compare = [
+        series(indoor, "Indoor", "#ff7043"),
+        series(outside, "Outdoor", "#42a5f5"),
+      ].map((s) => ({
+        ...s,
+        rows: s.rows.filter(([t]) => t >= now - 4 * hour),
+      }));
       body =
-        card(
-          "Outdoor temperature",
-          `<div class="big">${value(outside)}</div><b>${value("weather")}</b> · ${age(outside)}` +
-            rows({
-              aht20_temperature: "Indoors",
-              relative_humidity: "Humidity",
-              room_comfort: "Comfort",
-              sleep_comfort_rating: "Sleep",
-              sleep_advice: "Advice",
-            }),
-          "hero " + (state("sun") === "below_horizon" ? "night" : ""),
+        column(
+          heading("Weather forecast", "weather-cloudy-clock"),
+          watch,
+          box(slot("forecast"), "native", blue),
+          spark(outside, "Outdoor Temp", "thermometer", blue),
+          pair(
+            spark(indoor, "Indoor Temp", "thermometer", "#ff9a3c"),
+            spark(rh, "Indoor Humidity", "water-percent", mint),
+          ),
+          this.unit(indoor) === this.unit(outside)
+            ? plot("Indoor vs Outdoor Temperature", compare, zone)
+            : box("Check temperature units"),
         ) +
-        watch +
-        card(
-          "Daily forecast",
-          slot("forecast") +
-            rows({ sun: "Sun", moon: "Moon phase" }) +
-            row("Next sunrise", time(attr("sun", "next_rising"))) +
-            row("Next sunset", time(attr("sun", "next_setting"))),
+        column(
+          heading("Indoor", "home-import-outline"),
+          tile(
+            "water-percent",
+            "Indoor comfort",
+            value("room_comfort"),
+            comfort,
+          ),
+          tile(
+            "sleep",
+            "Sleep comfort now",
+            value("sleep_comfort_rating"),
+            mint,
+          ),
+          adviceTile,
+          heading("Wind map", "weather-windy"),
+          box(
+            this.map
+              ? slot("map")
+              : '<p>Weather Radar Card uses your selected zone. External map services may receive the map area.</p><button id="map">Load wind map</button>',
+            this.map ? "native" : "",
+          ),
+          heading("Sky and warnings", "alert-outline"),
+          box(
+            "<h3>Sun and moon</h3>" +
+              metric("weather-sunny", "Sun", value("sun"), amber) +
+              metric(
+                "weather-sunset-up",
+                "Next sunrise",
+                time(attr("sun", "next_rising")),
+                amber,
+              ) +
+              metric(
+                "weather-sunset-down",
+                "Next sunset",
+                time(attr("sun", "next_setting")),
+                amber,
+              ) +
+              metric("weather-night", "Moon phase", value("moon"), "#818cf8"),
+            "list",
+            "#818cf8",
+          ),
+          box("<h3>Weather warnings</h3>" + warn, "list"),
         );
-      const merged = new Map();
-      [outside, indoor].forEach((k, i) => {
-        for (const [t, v] of data[k])
-          if (t >= now - 4 * hour) {
-            const bin = Math.floor(t / 30000) * 30000;
-            if (!merged.has(bin)) merged.set(bin, [[], []]);
-            merged.get(bin)[i].push(v);
-          }
-      });
-      const avg = (a) =>
-        !a.length || a.includes(null)
-          ? null
-          : a.reduce((x, y) => x + y, 0) / a.length;
-      const same = this.unit(indoor) === this.unit(outside);
-      body +=
-        card(
-          "Temperature · 4 h",
-          same
-            ? graph(
-                [...merged]
-                  .sort(([a], [b]) => a - b)
-                  .map(([t, [a, b]]) => [t, avg(a), avg(b)]),
-                ["Outdoor", "Indoor"],
-                zone,
-              )
-            : "Check temperature units",
-        ) +
-        card(
-          "Station warnings",
-          Object.entries(warnings)
-            .map(([k, l]) =>
-              row(
-                l,
-                state(k) === "on"
-                  ? "Active"
-                  : state(k) === "off"
-                    ? "Clear"
-                    : "—",
-              ),
-            )
-            .join(""),
-        ) +
-        card(
-          "Wind map",
-          this.map
-            ? slot("map")
-            : '<p>Uses your selected zone and Weather Radar Card. External map services may receive the map area.</p><button id="map">Load wind map</button>',
-        ) +
-        chart(outside, "Outdoor", 24) +
-        chart(indoor, "Indoor", 24) +
-        chart(rh, "Humidity", 24);
     }
     if (p === 1) {
-      const a = (k) => esc(attr(last, k));
-      body =
-        card(
-          "Indoor conditions",
-          `<h2>${value("room_comfort")}</h2>` +
-            rows({
-              aht20_temperature: "Temperature",
-              relative_humidity: "Humidity",
-              dew_point: "Dew point",
-              wet_bulb_temperature: "Wet bulb",
-              heat_index: "Heat index",
-              absolute_humidity: "Absolute humidity",
-            }) +
-            gauge(rh, 0, 100),
-          "hero",
+      const n = number(state(score)),
+        night = number(state(last)),
+        a = (k) => esc(attr(last, k));
+      const ring = box(
+        lead("Sleep comfort", value("sleep_comfort_rating"), "sleep") +
+          `<div class="summary"><div><h2>${value("sleep_comfort_rating")}</h2><label>Live bedroom rating</label><small>Based on your temperature band, dew point and humidity</small></div><div class="ring" style="--progress:${clamp(n / 100) * 100}%"><div>${n == null ? "—" : Math.round(n)}<small> pts</small><label>of 100</label></div></div></div><footer>${chip("thermometer", "Temp", value(indoor))}${chip("water-thermometer", "Dew pt", value("dew_point"))}${chip("water-percent", "RH", value(rh))}</footer>`,
+        "sleep",
+        sleepColor(n),
+      );
+      const factors = [
+        ["Temperature", "temperature", 40, orange],
+        ["Dew pt", "dew_point", 25, mint],
+        ["Humidity", "humidity", 15, blue],
+        ["Stability", "stability", 20, purple],
+      ]
+        .map(([name, k, max, c]) => {
+          const val = number(attr(last, k + "_points"));
+          return `<div><label>${name}<b>${val ?? "—"}/${max}</b></label><i style="--fill:${clamp(val / max) * 100}%;--ink:${c}"></i></div>`;
+        })
+        .join("");
+      const summary = box(
+        lead(
+          "Last night summary",
+          night == null ? "Pending" : a("rating"),
+          "weather-night",
         ) +
-        card(
-          "Sleep comfort",
-          `<h2>${value(score)} / 100</h2>${gauge(score, 0, 100)}<p>${value("sleep_comfort_rating")}</p>${value("sleep_advice")}` +
-            rows({
-              room_temperature_24h_high: "24 h high",
-              room_temperature_24h_low: "24 h low",
-              room_humidity_24h_high: "Humidity high",
-              room_humidity_24h_low: "Humidity low",
-            }),
-        ) +
-        card(
-          "Last night",
-          number(state(last)) == null
+          (night == null
             ? "Waiting for the overnight score."
-            : `<h2>${value(last)} / 100</h2>${gauge(last, 0, 100)}${a("rating")}` +
-                row("Weakest factor", a("weakest_factor")) +
-                Object.entries({
-                  avg_temperature: "Mean °C",
-                  avg_dew_point: "Mean dew point °C",
-                  avg_humidity: "Mean RH %",
-                  temperature_swing: "Swing °C",
-                  temperature_rise: "Change °C",
-                  temperature_points: "Temperature / 40",
-                  dew_point_points: "Dew point / 25",
-                  humidity_points: "Humidity / 15",
-                  stability_points: "Stability / 20",
-                })
-                  .map(([k, l]) => row(l, a(k)))
-                  .join(""),
+            : `<h2>${night}<small> / 100</small></h2>Weakest: <b>${a("weakest_factor")}</b><small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}% · Swing ${a("temperature_swing")} °C · Change ${a("temperature_rise")} °C</small><footer class="pair factors">${factors}</footer>`),
+        "summarycard",
+        sleepColor(night),
+      );
+      body =
+        column(
+          heading("Indoor conditions", "home-import-outline"),
+          box(
+            [
+              [indoor, "Temperature", "thermometer"],
+              [rh, "Relative Humidity", "water-percent"],
+              ["dew_point", "Dew Point", "thermometer"],
+              ["wet_bulb_temperature", "Wet Bulb Temperature", "thermometer"],
+              ["heat_index", "Heat Index", "thermometer"],
+              ["absolute_humidity", "Absolute Humidity", "eye"],
+              ["room_comfort", "Indoor comfort", "water-percent"],
+            ]
+              .map(([k, l, i]) => metric(i, l, value(k)))
+              .join(""),
+            "list",
+            comfort,
+          ),
+          pair(
+            dial(
+              "Relative Humidity",
+              number(state(rh)),
+              value(rh),
+              [0, 30, 60, 85, 100],
+              [blue, "#43a047", "#fdd835", red],
+              mint,
+            ),
+            sleepDial(score, "Sleep comfort score"),
+          ),
+          heading("Sleep comfort", "bed-clock"),
+          ring,
+          spark(score, "Last 24 hours", "sleep", mint),
         ) +
-        card("Rating and sleep settings", slot("helpers")) +
-        chart(score, "Sleep comfort", 24) +
-        chart(indoor, "Temperature", 24) +
-        chart("dew_point", "Dew point", 24) +
-        chart(rh, "Humidity", 24);
-    }
-    if (p === 2) {
-      const v = pressure(state(slp), this.unit(slp)),
-        d =
-          st === "off" || v === null
-            ? null
-            : delta(
-                data[slp]
-                  .filter(([t]) =>
-                    [0, 3].some(
-                      (h) =>
-                        t <= now - h * hour && t > now - h * hour - hour / 6,
+        column(
+          plot(
+            "Temperature and Humidity",
+            [
+              series(indoor, "Temperature", "#ff7043"),
+              series("dew_point", "Dew point", "#26a69a"),
+              series(rh, "Humidity", blue, true),
+            ],
+            zone,
+          ),
+          heading("Last 24 hours", "clock-outline"),
+          box(
+            ["temperature", "humidity"]
+              .map((k) =>
+                ["high", "low"]
+                  .map((l) =>
+                    metric(
+                      "calculator",
+                      k === "temperature"
+                        ? "Temperature " + l
+                        : "Humidity " + l,
+                      value("room_" + k + "_24h_" + l),
                     ),
                   )
-                  .map(([t, x]) => [t, x == null ? null : x - tide(t, zone)]),
-                now,
-              );
+                  .join(""),
+              )
+              .join(""),
+            "list",
+            mint,
+          ),
+        ) +
+        column(
+          heading("Last night", "weather-night"),
+          sleepDial(last, "Last night's score"),
+          summary,
+          box("<h3>How did you sleep?</h3>" + slot("rating"), "controls", mint),
+          adviceTile,
+          box(
+            "<h3>Sleep comfort tuning</h3>" + slot("helpers"),
+            "controls",
+            blue,
+          ),
+        );
+    }
+    if (p === 2) {
+      const v = pressure(state(slp), this.unit(slp));
+      const d =
+        st === "off" || v == null
+          ? null
+          : delta(
+              data[slp]
+                .filter(([t]) =>
+                  [0, 3].some(
+                    (h) => t <= now - h * hour && t > now - h * hour - hour / 6,
+                  ),
+                )
+                .map(([t, x]) => [t, x == null ? null : x - tide(t, zone)]),
+              now,
+            );
+      const stops = [980, 990, 1005, 1015, 1025, 1040],
+        colors = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5"];
+      const pressureText = v == null ? "—" : fmt(v) + " hPa";
+      const idx = stops.slice(1, 5).filter((t) => v >= t).length;
       body =
-        card(
-          "Sea level pressure",
-          `<h2>${v === null ? value(slp) : fmt(v) + " hPa"}</h2>${v == null ? "" : `<meter min="980" max="1040" value="${v}" aria-label="Sea level pressure"></meter>`}${row("Pressure band", band(v))}` +
-            rows({
-              barometer_reading: "Station reading",
-              atmospheric_pressure: "Absolute pressure",
-              sea_level_pressure_24h_high: "24 h high",
-              sea_level_pressure_24h_low: "24 h low",
-            }),
-          "hero",
+        column(
+          heading("Barometric pressure", "gauge"),
+          box(
+            metric(
+              "gauge",
+              "Atmospheric Pressure",
+              value("atmospheric_pressure"),
+            ) +
+              metric("gauge", "Sea Level Pressure", value(slp)) +
+              metric(
+                "gauge",
+                "Change over 3 hours",
+                value("pressure_change_3h"),
+              ) +
+              metric(
+                "arrow-up-bold",
+                "24h high",
+                value("sea_level_pressure_24h_high"),
+              ) +
+              metric(
+                "arrow-down-bold",
+                "24h low",
+                value("sea_level_pressure_24h_low"),
+              ),
+            "list",
+          ),
+          dial("Sea level pressure", v, pressureText, stops, colors, amber),
+          box(
+            lead(
+              "Barometer reading",
+              v == null
+                ? "Unavailable"
+                : state("barometer_reading")
+                  ? value("barometer_reading")
+                  : band(v),
+              "gauge",
+            ) +
+              `<div class="summary"><h2>${pressureText}</h2><small>${v == null ? "Waiting for sensor" : band(v) + " · " + ["under 990", "990–1005", "1005–1015", "1015–1025", "1025+"][idx] + " hPa"}</small></div><div class="scale">${v == null ? "" : `<i style="left:${clamp((v - 980) / 60) * 100}%"></i>`}${stops.map((t) => `<small style="left:${(t - 980) / 0.6}%">${t}</small>`).join("")}</div>`,
+            "pressure",
+            v == null ? grey : [red, orange, amber, mint, blue][idx],
+          ),
         ) +
-        watch +
-        card(
-          "Pressure cross-check",
-          d == null
-            ? "Insufficient recent samples for a three-hour comparison."
-            : `<h2>${d > 0 ? "+" : ""}${fmt(d)} hPa</h2>${row("Station · 3 h", value("pressure_change_3h"))}<p>Difference between two tide-corrected 10-minute medians, three hours apart. Isolated spikes have less influence.</p>`,
-        ) +
-        card("Sea level · 48 h", graph(data[slp], ["hPa"], zone), "wide");
+        column(
+          heading("Forecast", "weather-lightning-rainy"),
+          watch,
+          heading("Last 48 hours", "clock-outline"),
+          plot(
+            "Pressure Trend",
+            [
+              {
+                name: "Sea level",
+                pressureTrend: true,
+                rows: data[slp],
+                color: "#83b8db",
+                value: pressureText,
+              },
+            ],
+            zone,
+          ),
+          card(
+            "Pressure cross-check",
+            d == null
+              ? "Insufficient recent samples for a three-hour comparison."
+              : `<h2>${d > 0 ? "+" : ""}${fmt(d)} hPa</h2>${row("Station · 3 h", value("pressure_change_3h"))}<small>Difference between two tide-corrected 10-minute medians, three hours apart.</small>`,
+          ),
+        );
     }
     if (p === 3) {
       const days = (k, m = "range") => daily(data[k], now, zone, 7, m);
-      for (const [k, l] of [
-        [indoor, "Indoor temperature"],
-        [rh, "Humidity"],
-        [slp, "Sea level pressure"],
-      ]) {
-        const unit = k === slp ? "hPa" : esc(this.unit(k));
-        body += card(
-          l + " · 7 days",
-          graph(
-            days(k).map(([t, h, l]) => [t, h, l]),
-            ["High " + unit, "Low " + unit],
+      const line = (name, rows, color, unit, extra = {}) => ({
+        name,
+        rows,
+        color,
+        value: fmt(rows.at(-1)?.[1]) + " " + unit,
+        ...extra,
+      });
+      const range = (k, title, hi, lo) => {
+        const list = days(k),
+          unit = k === slp ? "hPa" : esc(this.unit(k));
+        return plot(
+          title + ", daily high and low",
+          [
+            line(
+              "High",
+              list.map(([t, v]) => [t, v]),
+              hi,
+              unit,
+            ),
+            line(
+              "Low",
+              list.map(([t, , v]) => [t, v]),
+              lo,
+              unit,
+            ),
+          ],
+          zone,
+        );
+      };
+      const sleep = days(score, "avg"),
+        rates = daily(data.sleep_rating_value, now, zone, 14, "max"),
+        scores = daily(data[last], now, zone, 14, "max");
+      const details = (l, b) =>
+        `<details><summary>${l}</summary>${b}</details>`;
+      body =
+        column(
+          heading("7-day history", "calendar-week"),
+          range(indoor, "Indoor temperature", "#ff7043", "#42a5f5"),
+          range(slp, "Sea level pressure", "#43a047", orange),
+        ) +
+        column(
+          heading("Sleep and humidity", "bed-clock"),
+          plot(
+            "Sleep comfort, daily average",
+            [
+              line(
+                "Score",
+                sleep.map(([t, v]) => [t, v]),
+                purple,
+                "pts",
+                { bar: true },
+              ),
+            ],
             zone,
+            {
+              extra: details(
+                "Time-weighted coverage",
+                sleep
+                  .map(([t, v, , h]) =>
+                    row(t, fmt(v) + " · " + fmt(h) + " h covered"),
+                  )
+                  .join(""),
+              ),
+            },
+          ),
+          range(rh, "Indoor humidity", "#42a5f5", "#26a69a"),
+          plot(
+            "Last night's score vs how you rated it",
+            [
+              line(
+                "Score",
+                scores.map(([t, v]) => [t, v]),
+                "#9768dc",
+                "pts",
+                { bar: true },
+              ),
+              line(
+                "Your rating (1 bad, 3 good)",
+                rates.map(([t, v]) => [t, v]),
+                amber,
+                "",
+                { right: true },
+              ),
+            ],
+            zone,
+            {
+              compare: true,
+              extra: details(
+                "14-day comparison",
+                scores
+                  .map(([t, v], i) => row(t, fmt(v) + " · " + fmt(rates[i][1])))
+                  .reverse()
+                  .join(""),
+              ),
+            },
           ),
         );
-      }
-      const sleep = days(score, "avg");
-      body += card(
-        "Sleep comfort · 7 days",
-        graph(
-          sleep.map(([t, v]) => [t, v]),
-          ["Time-weighted mean"],
-          zone,
-        ) +
-          sleep
-            .map(([t, v, , span]) =>
-              row(t, fmt(v) + " · " + fmt(span) + " h covered"),
-            )
-            .join(""),
-      );
-      const rates = daily(data.sleep_rating_value, now, zone, 14, "max");
-      body += card(
-        "Overnight score and personal rating · 14 days",
-        row("Date", "Score / 100 · Rating / 3") +
-          daily(data[last], now, zone, 14, "max")
-            .map(([t, v], i) => row(t, fmt(v) + " · " + fmt(rates[i][1])))
-            .reverse()
-            .join(""),
-        "wide",
-      );
     }
     if (p === 4) {
       body =
-        card(
-          "Weather station",
-          `<h2>${st === "on" ? "Connected" : st === "off" ? "Offline" : "Unknown"}</h2>` +
-            rows({
-              wifi_signal: "Wi-Fi signal",
-              uptime: "Uptime",
-              last_restart: "Last restart",
-              ip_address: "IP address",
-            }) +
-            gauge(wifi, -100, -30),
-          "hero",
+        column(
+          heading("Weather station health", "router-wireless"),
+          box(
+            metric(
+              "check-network-outline",
+              "Connection",
+              st === "on" ? "Connected" : st === "off" ? "Offline" : "Unknown",
+              st === "on" ? mint : grey,
+            ) +
+              metric("wifi", "WiFi signal", value(wifi)) +
+              metric("timer-outline", "Uptime", value("uptime")) +
+              metric("restart", "Last restart", value("last_restart")) +
+              metric("ip-network-outline", "IP address", value("ip_address")),
+            "list",
+          ),
         ) +
-        chart(wifi, "Signal", 24) +
+        column(
+          heading("Signal", "signal"),
+          dial(
+            "WiFi signal",
+            number(state(wifi)),
+            value(wifi),
+            [-100, -80, -70, -60, -30],
+            [red, orange, "#fdd835", "#43a047"],
+            mint,
+          ),
+          plot(
+            "WiFi signal, 24 hours",
+            [series(wifi, "WiFi signal", blue)],
+            zone,
+          ),
+        );
+      body += column(
         card(
           "Sources",
           `<h2>${Object.keys(this.ids).filter((k) => this.state(k)).length} / ${Object.keys(this.ids).length}</h2><p>Available sources · v${esc(this.cfg.version)}</p>${this.h.user?.is_admin ? '<a href="/config/integrations/integration/weather_sight">Configure entities ↗</a>' : ""}`,
         ) +
-        card(
-          "Existing helpers",
-          rows({ storm_watch: "Original watch" }) +
-            row("Original advice", esc(state("sleep_advice"))),
-        ) +
-        card(
-          "Last reported or changed",
-          Object.keys(this.ids)
-            .map((k) => row(esc(k.replaceAll("_", " ")), age(k)))
-            .join(""),
-          "wide",
-        );
+          card(
+            "Existing helpers",
+            row("Original watch", value("storm_watch")) +
+              row("Original advice", esc(state("sleep_advice"))),
+          ) +
+          card(
+            "Last reported or changed",
+            Object.keys(this.ids)
+              .map((k) => row(esc(k.replaceAll("_", " ")), age(k)))
+              .join(""),
+            "wide",
+          ),
+      );
     }
     this.shadowRoot.querySelector("header small").textContent =
       st === "on"
@@ -640,34 +986,55 @@ class WeatherSight extends HTMLElement {
       .forEach((b, i) => b.setAttribute("aria-pressed", i === p));
     const main = this.shadowRoot.querySelector("main");
     const template = document.createElement("template");
+    this.dataset.view = p;
+    this.dataset.night = String(state("sun") === "below_horizon");
+    this.dataset.sky = state("weather") || "";
+    this.style.colorScheme =
+      this.h.themes?.darkMode === undefined
+        ? ""
+        : this.h.themes.darkMode
+          ? "dark"
+          : "light";
+    this.shadowRoot.querySelector("#info").innerHTML =
+      `Weather Sight · v${esc(this.cfg.version)} · ${this.shadowRoot.querySelector("header small").textContent} ${this.h.user?.is_admin ? '<a href="/config/integrations/integration/weather_sight">Configure</a>' : ""}`;
+    const notices = alerts.filter(
+      (a) =>
+        p === 0 ||
+        a.startsWith("Station offline") ||
+        (p === 2 && /pressure|storm|watch/i.test(a)),
+    );
     template.innerHTML =
-      alerts.map((a) => `<aside role="alert">${a}</aside>`).join("") +
+      `<div class="alerts">${notices.length ? box(notices.map((a, i) => `<aside role="alert" class="${i ? "caution" : ""}">${icon(i ? "alert-outline" : "alert-circle-outline")}${a}</aside>`).join(""), "notice", red) : ""}</div>` +
       body +
       (this.error
         ? '<aside>History unavailable. Check Recorder and permissions. <button id="retry">Retry</button></aside>'
         : this.loading
           ? "<small>Loading history…</small>"
           : "");
-    // Preserve focused controls and live card subscriptions during sensor updates.
-    for (const n of template.content.querySelectorAll("[data-slot]")) {
-      const old = main.querySelector(`[data-slot="${n.dataset.slot}"]`);
-      if (old && old.closest("section")?.parentNode === main)
-        n.closest("section").dataset.keep = n.dataset.slot;
+    // Keep the native forecast, map and controls mounted during station updates.
+    function patch(parent, source) {
+      let i = 0;
+      for (const child of [...source.children]) {
+        const old = parent.children[i++];
+        if (!old) parent.append(child);
+        else if (old.tagName === "ARTICLE" && child.tagName === "ARTICLE")
+          patch(old, child);
+        else if (
+          child.querySelector("[data-slot]") &&
+          old.querySelector(
+            `[data-slot="${child.querySelector("[data-slot]").dataset.slot}"]`,
+          )
+        )
+          continue;
+        else if (!old.isEqualNode(child)) {
+          if (old.querySelector("details[open]"))
+            child.querySelector("details")?.setAttribute("open", "");
+          old.replaceWith(child);
+        }
+      }
+      while (parent.children.length > i) parent.lastChild.remove();
     }
-    let i = 0;
-    for (const child of [...template.content.children]) {
-      const old = main.children[i++];
-      if (
-        old &&
-        child.dataset.keep &&
-        old.querySelector(`[data-slot="${child.dataset.keep}"]`)
-      ) {
-        for (const r of old.querySelectorAll(".row")) r.remove();
-        old.append(...child.querySelectorAll(".row"));
-      } else if (!old) main.append(child);
-      else if (!old.isEqualNode(child)) old.replaceWith(child);
-    }
-    while (main.children.length > i) main.lastChild.remove();
+    patch(main, template.content);
     const missing = (name, msg) => {
       main.querySelector(`[data-slot="${name}"]`).textContent = msg;
     };
@@ -709,7 +1076,14 @@ class WeatherSight extends HTMLElement {
       }
     }
     if (p === 1) {
-      const entities = ["morning", "ideal_low", "ideal_high", "tolerance"]
+      if (this.state("morning"))
+        this.mount("rating", {
+          type: "entities",
+          entities: [{ entity: this.ids.morning, name: "Rate last night" }],
+          show_header_toggle: false,
+        });
+      else missing("rating", "Morning rating unavailable");
+      const entities = ["ideal_low", "ideal_high", "tolerance"]
         .filter((k) => this.state(k))
         .map((k) => this.ids[k]);
       if (entities.length)

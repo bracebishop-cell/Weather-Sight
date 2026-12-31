@@ -29,6 +29,21 @@ with sync_playwright() as api:
 
     page.route("**/*", route)
     page.goto("http://fixture/")
+    if os.getenv("MDI_FIXTURE"):
+        import json, re
+        raw = Path(os.environ["MDI_FIXTURE"]).read_text()
+        paths = dict(re.findall(r'export var (mdi\w+) = "([^"]+)";', raw))
+        page.evaluate("""paths=>{
+        customElements.define('ha-icon',class extends HTMLElement{
+            connectedCallback(){
+                const key=this.getAttribute("icon").replace(/[:-](.)/g,(_,s)=>s.toUpperCase())
+                this.innerHTML='<svg width="var(--mdc-icon-size)" style="width:var(--mdc-icon-size);height:var(--mdc-icon-size)" viewBox="0 0 24 24"><path fill="currentColor" d="'+paths[key]+'"/></svg>'
+            }
+        })
+        customElements.define('ha-menu-button',class extends HTMLElement{
+            connectedCallback(){this.style.cssText='display:grid;place-items:center;width:44px';this.innerHTML='<ha-icon icon="mdi:menu"></ha-icon>'}
+        })
+        }""",paths)
     page.evaluate(
         """ids=>{
     window.panel=document.querySelector('weather-sight-panel')
@@ -43,25 +58,38 @@ with sync_playwright() as api:
     add('sea_level_pressure',1017.3,'hPa');add('pressure_change_3h',0.3,'hPa');add('pressure_tendency','Steady');add('pressure_forecast','Fine weather')
     add('room_comfort','Humid');add('sleep_comfort_rating','Fair');add('ideal_low',18,'°C');add('ideal_high',22,'°C')
     add('sleep_comfort_score',55,'pts');add('last_night_sleep_score',71,'pts');add('sleep_rating_value',2);add('wifi_signal',-59,'dBm')
-    window.loadCardHelpers=async()=>({createCardElement(c){let el=document.createElement('div');el.textContent=c.type==='weather-forecast'?'Sample forecast  ·  25°   /   19°':'Sample controls';return el}})
+    add('wet_bulb_temperature',20.2,'°C');add('absolute_humidity',13.9,'g/m³');add('heat_index',27.3,'°C')
+    add('atmospheric_pressure',1011.9,'hPa');add('sea_level_pressure_24h_high',1019,'hPa');add('sea_level_pressure_24h_low',1014,'hPa')
+    add('uptime',9360,'s');add('last_restart','2 hours ago');add('ip_address','192.0.2.42')
+    add('high_temperature','on')
+    window.loadCardHelpers=async()=>({createCardElement(c){let el=document.createElement('div');if(c.type==='weather-forecast'){
+    el.style.cssText='display:flex;justify-content:space-around;text-align:center;padding:22px 0'
+    el.innerHTML=['Thu','Fri','Sat','Sun','Mon'].map((d,i)=>'<div><small>'+d+'</small><div style="padding:8px;color:'+(i===0?'#ffd43c':'#eee')+'"><ha-icon icon="mdi:weather-'+['sunny','cloudy','rainy','rainy','cloudy'][i]+'"></ha-icon></div><b>'+[27,26,24,23,25][i]+'°</b><br><small>'+[19,18,19,17,19][i]+'°</small></div>').join('')}else el.textContent='Sample controls';return el}})
     window.spans=[]
     window.h={config:{time_zone:'Africa/Johannesburg'},user:{is_admin:true},states,callApi:async(m,url)=>{
     const q=new URL('http://fixture/'+url),id=q.searchParams.get('filter_entity_id'),end=Date.parse(q.searchParams.get('end_time')),start=Date.parse(q.pathname.split('/').pop())
     spans.push((end-start)/3600000)
     return [Array.from({length:1441},(_,i)=>({...states[id],state:String(+states[id].state+Math.sin(i/110)*1.9+Math.sin(i/32)*.35),last_updated:new Date(start+(end-start)*i/1440).toISOString()}))]
     }}
-    panel.panel={config:{sources:ids,version:'0.1.0'}};panel.hass=h
+    panel.panel={config:{sources:ids,version:'0.2.0'}};panel.hass=h
     }""",
         ids,
     )
-    for w in (1280, 768, 375, 320):
+    for w in (1280, 768, 375, 320, 390):
+        if w == 390:
+            page.evaluate("panel.hass={...h,themes:{darkMode:false}}")
+            page.emulate_media(reduced_motion="reduce")
         page.set_viewport_size({"width": w, "height": 950})
         for i in range(5):
             page.locator("nav button").nth(i).click()
             page.wait_for_timeout(80)
+            assert page.locator('nav button[aria-pressed="true"]').get_attribute('aria-label') == ['Overview','Indoor','Barometer','History','Device'][i]
+            assert page.locator("section").evaluate_all("items=>items.every(s=>s.scrollWidth<=s.clientWidth+1)"), (w,i)
+            if w in (375,390) and os.getenv("MDI_FIXTURE"):
+                page.screenshot(path=f"/tmp/wx{w}-{i}.png")
             assert page.locator("section").count() >= 3, errors
             assert page.evaluate("panel.scrollWidth<=panel.clientWidth"), w
-            if w == 1280 and i == 0:
+            if w == 1280 and i == 0 and os.getenv("MDI_FIXTURE"):
                 page.wait_for_timeout(500)
                 page.screenshot(path="assets/screenshots/overview.png")
     assert set(page.evaluate("spans")) == {24, 48, 168, 336}
@@ -70,5 +98,9 @@ with sync_playwright() as api:
     assert "Incomplete data" in page.locator("main").inner_text()
     page.evaluate("panel.hass=h")
     assert "All clear" in page.locator("main").inner_text()
+    page.locator("#more").click()
+    assert page.locator("#info").is_visible()
+    page.locator("#more").click()
+    assert not page.locator("#info").is_visible()
     assert not errors, errors
     browser.close()
