@@ -1,7 +1,7 @@
 """Dashboard roles and exact name matches for the original weather station."""
 
 DOMAIN = "weather_sight"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 PATH = "weather-sight"
 STATION = "weather_base_station_"
 SOURCES = {

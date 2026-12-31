@@ -1,5 +1,9 @@
 # Weather Sight changes
 
+## [0.3.0](releases/v0.3.0.md)
+
+Tap readings or chart legends for individual history. Tap comparison charts to open their sources together in Home Assistant History.
+
 ## [0.2.1](releases/v0.2.1.md)
 
 Show readings with two decimal places, including daily forecast highs and lows. Keep the logo visible next to the mobile menu.

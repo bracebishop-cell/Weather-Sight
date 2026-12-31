@@ -76,7 +76,7 @@ with sync_playwright() as api:
     spans.push((end-start)/3600000)
     return [Array.from({length:1441},(_,i)=>({...states[id],state:String(+states[id].state+Math.sin(i/110)*1.9+Math.sin(i/32)*.35),last_updated:new Date(start+(end-start)*i/1440).toISOString()}))]
     }}
-    panel.panel={config:{sources:ids,version:'0.2.1'}};panel.hass=h
+    panel.panel={config:{sources:ids,version:'0.3.0'}};panel.hass=h
     }""",
         ids,
     )
@@ -122,5 +122,37 @@ with sync_playwright() as api:
     }""",ids)
     assert page.locator('.mini strong').all_text_contents()==['37.31 °C','36.58 °C','61.12 %']
     assert page.locator('.legend strong').all_text_contents()==['36.58 °C','37.31 °C']
+    page.evaluate("window.eventsSeen=0;window.addEventListener('location-changed',()=>eventsSeen++)")
+    targets = [
+        (".mini .spark", ["outdoor_temperature"]),
+        (".pair .mini strong", ["aht20_temperature"]),
+        (".pair .mini:last-child", ["relative_humidity"]),
+        (".watch h2", ["pressure_forecast"]),
+        (".watch .change", ["pressure_change_3h"]),
+        (".watch .chip", ["pressure_change_3h"]),
+        (".watch .chip:last-child", ["outlook"]),
+        (".watch h3", ["outlook"]),
+        (".daily > div", ["weather"]),
+        (".chart .plot", ["aht20_temperature","outdoor_temperature"]),
+        (".legend > div:first-child", ["aht20_temperature"]),
+        (".legend > div:last-child", ["outdoor_temperature"]),
+        (".notice aside", ["high_temperature"]),
+    ]
+    for i,(selector, keys) in enumerate(targets):
+        page.locator(selector).first.click(timeout=3000)
+        assert page.evaluate("location.pathname + location.search.split('?')[0]")=="/history"
+        assert page.evaluate("new URLSearchParams(location.search).get('entity_id')")==",".join(ids[k] for k in keys),selector
+        assert page.evaluate("eventsSeen")==i+1
+    page.locator(".mini").first.press("Enter")
+    assert page.evaluate("eventsSeen")==len(targets)+1
+    assert page.evaluate("new URLSearchParams(location.search).get('back')")=="1"
+    page.evaluate("""ids=>{
+      const states={...h.states,'sensor.alternate':h.states[ids.relative_humidity]}
+      panel.hass={...h,states}
+      panel.panel={config:{sources:{...ids,relative_humidity:'sensor.alternate',outdoor_temperature:''},version:'0.3.0'}}
+    }""",ids)
+    assert page.locator(".mini").first.get_attribute("role") is None
+    page.locator(".pair .mini:last-child").click()
+    assert page.evaluate("new URLSearchParams(location.search).get('entity_id')")=="sensor.alternate"
     assert not errors, errors
     browser.close()
