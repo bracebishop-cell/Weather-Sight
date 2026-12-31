@@ -3,7 +3,7 @@
   "name": "Weather Sight",
   "codeowners": ["@bracebishop-cell"],
   "config_flow": true,
-  "dependencies": ["frontend", "panel_custom", "weather"],
+  "dependencies": ["frontend", "http", "panel_custom", "weather"],
   "documentation": "https://github.com/bracebishop-cell/Weather-Sight",
   "integration_type": "service",
   "iot_class": "calculated",
