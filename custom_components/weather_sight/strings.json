@@ -1,0 +1,67 @@
+{
+  "title": "Weather Sight",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect your weather station",
+        "description": "Found {count} matching entities. Continue to add the sidebar panel. Use Configure to change sources or clear unused fields."
+      }
+    },
+    "abort": {
+      "already_configured": "Weather Sight is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Weather and sleep sources",
+        "description": "Clear a selection to disable it. The map uses your selected zone when opened.",
+        "data": {
+          "weather": "Weather",
+          "sun": "Sun",
+          "moon": "Moon",
+          "home": "Map centre",
+          "morning": "Morning rating selector",
+          "rapid": "Rapid pressure fall warning",
+          "status": "Station connection",
+          "high_temperature": "High temperature",
+          "high_humidity": "High humidity",
+          "high_heat_index": "High heat index warning",
+          "ideal_low": "Ideal low",
+          "ideal_high": "Ideal high",
+          "tolerance": "Tolerance",
+          "outdoor_temperature": "Outdoor temperature",
+          "aht20_temperature": "Indoor temperature",
+          "relative_humidity": "Relative humidity",
+          "dew_point": "Dew point",
+          "wet_bulb_temperature": "Wet bulb temperature",
+          "heat_index": "Heat index",
+          "absolute_humidity": "Absolute humidity",
+          "atmospheric_pressure": "Atmospheric pressure",
+          "sea_level_pressure": "Sea level pressure",
+          "wifi_signal": "Wifi signal",
+          "uptime": "Uptime",
+          "last_restart": "Last restart",
+          "ip_address": "Ip address",
+          "storm_watch": "Storm watch",
+          "pressure_forecast": "Pressure forecast",
+          "pressure_tendency": "Pressure tendency",
+          "pressure_change_3h": "Pressure change 3h",
+          "room_comfort": "Room comfort",
+          "sleep_comfort_rating": "Sleep comfort rating",
+          "sleep_advice": "Sleep advice",
+          "sleep_comfort_score": "Sleep comfort score",
+          "last_night_sleep_score": "Last night sleep score",
+          "sleep_rating_value": "Sleep rating value",
+          "barometer_reading": "Barometer reading",
+          "room_temperature_24h_high": "Room temperature 24h high",
+          "room_temperature_24h_low": "Room temperature 24h low",
+          "room_humidity_24h_high": "Room humidity 24h high",
+          "room_humidity_24h_low": "Room humidity 24h low",
+          "sea_level_pressure_24h_high": "Sea level pressure 24h high",
+          "sea_level_pressure_24h_low": "Sea level pressure 24h low"
+        }
+      }
+    }
+  }
+}

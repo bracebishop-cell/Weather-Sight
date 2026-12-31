@@ -1,0 +1,1 @@
+(window.customIcons ??= {})["weather-sight"]={async getIcon(){return {viewBox:"0 0 24 24",path:"M1 13C-1 9 2 5 6 5C10 -1 20 1 20 8C23 8 25 11 23 14L20 12C20 11 19 10 17 10C18 4 11 2 7.5 8C5 7 3 8 3.5 11.5Z M0 16Q12 3 24 16Q12 29 0 16Z M4 16Q12 24 20 16Q12 8 4 16Z M15 16A3 3 0 1 1 9 16A3 3 0 1 1 15 16Z"}}};

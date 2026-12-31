@@ -1,0 +1,10 @@
+name: bug report
+description: Describe the change or issue
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Expected behaviour and context
+      description: Include versions and steps. Remove personal information.
+    validations:
+      required: true

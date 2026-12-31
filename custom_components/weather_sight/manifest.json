@@ -1,0 +1,14 @@
+{
+  "domain": "weather_sight",
+  "name": "Weather Sight",
+  "codeowners": ["@bracebishop-cell"],
+  "config_flow": true,
+  "dependencies": ["frontend", "panel_custom", "weather"],
+  "documentation": "https://github.com/bracebishop-cell/Weather-Sight",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/bracebishop-cell/Weather-Sight/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
