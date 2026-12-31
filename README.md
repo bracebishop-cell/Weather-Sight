@@ -1,31 +1,72 @@
-<p align="center"><img src="custom_components/weather_sight/brand/icon@2x.png" width="88" alt="Weather Sight"></p>
-<h1 align="center">Weather Sight</h1>
-<p align="center">Home weather, indoor comfort and pressure trends in one Home Assistant sidebar panel.</p>
-<p align="center">
-<img alt="Target" src="https://img.shields.io/badge/Home_Assistant-2025.12.5%2B-blue">
-<img alt="Licence" src="https://img.shields.io/badge/license-MIT-teal">
-<img alt="Build" src="https://github.com/bracebishop-cell/Weather-Sight/actions/workflows/release.yml/badge.svg">
-<img alt="Release" src="https://img.shields.io/github/v/release/bracebishop-cell/Weather-Sight">
-</p>
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/bracebishop-cell/Weather-Sight/main/custom_components/weather_sight/brand/icon@2x.png" width="88" height="88" alt="Weather Sight icon">
+
+# Weather Sight
+
+**Track approaching storms, compare indoor and outdoor conditions, and see how your room changes overnight.**
+
+[![Latest release](https://img.shields.io/github/v/release/bracebishop-cell/Weather-Sight?color=14aa95&label=release)](https://github.com/bracebishop-cell/Weather-Sight/releases/latest)
+[![Home Assistant](https://img.shields.io/badge/Home_Assistant-2025.12.5%2B-168abb)](https://www.home-assistant.io/)
+[![Integration checks](https://github.com/bracebishop-cell/Weather-Sight/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/bracebishop-cell/Weather-Sight/actions/workflows/release.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-228666)](LICENSE)
+
+[![Open repository in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=bracebishop-cell&repository=Weather-Sight&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bracebishop-cell&repository=Weather-Sight&category=integration)
+
+[Quick start](#quick-start) · [Configure sensors](docs/configuration.md) · [Calculations](docs/architecture.md) · [Troubleshooting](docs/troubleshooting.md) · [Releases](https://github.com/bracebishop-cell/Weather-Sight/releases)
+
+</div>
+
+![Weather Sight overview showing indoor and outdoor temperatures, storm watch, daily forecast, warnings and temperature charts](https://raw.githubusercontent.com/bracebishop-cell/Weather-Sight/main/assets/screenshots/overview.png)
+
+*Overview with simulated station readings. Home Assistant supplies the daily forecast card when installed.*
 
 ## Quick start
 
-[Add to HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=bracebishop-cell&repository=Weather-Sight&category=integration) · [Latest release](https://github.com/bracebishop-cell/Weather-Sight/releases/latest) · [Add integration after restart](https://my.home-assistant.io/redirect/config_flow_start/?domain=weather_sight)
+Weather Sight adds a sidebar panel to Home Assistant. It reads your existing weather entity, station sensors and helpers. **Keep your current templates and helpers enabled** for pressure trends, overnight scores and sleep controls. The panel needs no additional dashboard YAML.
 
-Install the [manual package](docs/installation.md), restart Home Assistant and add **Weather Sight** in Devices & services. Keep your existing station and helpers running. The dashboard needs no additional Lovelace YAML.
+1. Open the repository using a button above. In HACS you can also add `https://github.com/bracebishop-cell/Weather-Sight` as a custom repository in the **Integration** category.
+2. Download **Weather Sight** and restart Home Assistant.
+3. [Add Weather Sight](https://my.home-assistant.io/redirect/config_flow_start/?domain=weather_sight) under **Settings → Devices & services**. Confirm the detected sources, then refresh your browser or reopen the companion app.
+4. Open **Weather Sight** in the sidebar. Check **Device** for missing readings. To change assignments, go to **Settings → Devices & services → Weather Sight → Configure**.
 
-## What you can see
+Prefer a manual install? Download the versioned **Weather Sight** ZIP from the [latest release](https://github.com/bracebishop-cell/Weather-Sight/releases/latest), extract the `weather_sight` folder into `/config/custom_components/`, then restart and continue at step 3. [Full installation guide](docs/installation.md)
 
-- **Overview** combines the daily forecast, station warnings, indoor and outdoor readings, astronomy and an optional wind map.
-- **Indoor** shows temperature, moisture, sleep comfort, overnight factors and existing helper controls.
-- **Barometer** compares the station trend with a separate pressure calculation.
-- **History** tracks seven days of conditions and compares overnight scores with personal ratings for 14 days.
-- **Device** shows connectivity, Wi-Fi history, update ages and source availability.
+## Explore the dashboard
 
-![Overview with simulated data and a sample forecast](assets/screenshots/overview.png)
+| View | What you can check |
+| --- | --- |
+| **Overview** | Compare indoor and outdoor temperatures, check the next six hours for rain or thunder, and open the optional wind map. |
+| **Indoor** | Review humidity, dew point, ventilation advice and overnight comfort. Rate last night and adjust your existing sleep targets. |
+| **Barometer** | Follow sea-level pressure over 48 hours and compare the station’s three-hour change with an independent estimate. |
+| **History** | Review seven days of weather and comfort trends. Compare overnight scores with your own ratings over 14 days. |
+| **Device** | Check connectivity, Wi-Fi history, uptime and the last update for each source. |
 
-The preview uses synthetic readings. The daily forecast and helper controls use Home Assistant cards at runtime.
+## How Weather Sight handles incomplete data
 
-## Resources
+**Storm watch** checks the timestamps of hourly forecasts alongside local pressure changes. A gap in coverage prevents an all-clear result. Positive rain or thunder indications can still appear. Follow official weather alerts for safety decisions.
 
-[Installation and updates](docs/installation.md) · [Configuration](docs/configuration.md) · [Calculations](docs/architecture.md) · [Troubleshooting](docs/troubleshooting.md) · [Version history](CHANGELOG.md) · [Support](CONTRIBUTING.md) · [MIT](LICENSE)
+**Pressure comparison** uses two ten-minute windows, three hours apart. It corrects for the atmospheric tide and compares median readings to reduce the effect of isolated spikes. If either window lacks enough readings, the panel reports insufficient data.
+
+**Indoor comfort** checks outdoor dew point as well as temperature before suggesting ventilation. The daily comfort average weights readings by elapsed time and shows how many hours contributed to the result.
+
+[Read the calculation rules and limitations](docs/architecture.md)
+
+## Connect your sources
+
+Weather Sight checks 43 predefined entity IDs. Use **Configure** to select equivalent entities or clear unused fields. Missing sensors leave the other views available.
+
+- Choose a weather provider with **hourly and daily forecasts**. Outdoor dew point is needed for ventilation advice.
+- Enable **History** and **Recorder** and retain at least 14 days for the full score comparison.
+- Install **Weather Radar Card** only if you want the wind map. Opening the map can share the selected area with external map services.
+
+[Source requirements and helper settings](docs/configuration.md)
+
+## Updates and support
+
+Update through HACS or replace only the `weather_sight` folder with the latest manual package. Keep the integration entry to retain assignments, restart Home Assistant and refresh the app.
+
+If the panel is missing or charts are blank, start with the [troubleshooting guide](docs/troubleshooting.md). When reporting a problem, include your Home Assistant and Weather Sight versions and remove personal details from screenshots and logs.
+
+[Report a bug](https://github.com/bracebishop-cell/Weather-Sight/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/bracebishop-cell/Weather-Sight/issues/new?template=feature_request.yml) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
