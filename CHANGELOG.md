@@ -1,5 +1,9 @@
 # Weather Sight changes
 
+## [0.4.0](releases/v0.4.0.md)
+
+Add continuous environmental sleep estimates, optional session recording and local personalisation. Consolidate the Indoor view.
+
 ## [0.3.1](releases/v0.3.1.md)
 
 Restore the native More Info popup for individual readings. Keep combined history on multi-sensor plots.

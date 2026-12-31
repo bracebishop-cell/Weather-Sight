@@ -7,6 +7,7 @@ import runpy
 
 root = Path("custom_components/weather_sight")
 ids = runpy.run_path(str(root / "const.py"))["SOURCES"] | {
+    "live":"sensor.test_live","quality":"sensor.test_quality","report":"sensor.test_report","feedback":"select.test_rating","recording":"switch.test_session",
     "outlook": "sensor.weather_sight_six_hour_outlook"
 }
 with sync_playwright() as api:
@@ -56,6 +57,8 @@ with sync_playwright() as api:
     add('moon','waxing_crescent')
     add('outdoor_temperature',24.2,'°C');add('aht20_temperature',26.3,'°C');add('relative_humidity',56,'%');add('dew_point',17,'°C')
     add('sea_level_pressure',1017.3,'hPa');add('pressure_change_3h',0.3,'hPa');add('pressure_tendency','Steady');add('pressure_forecast','Fine weather')
+    add('live',55.65,'pts',{low:18,high:22,temperature:26.3,dew:17,humidity:56});add('quality',63.18,'pts',{quality:'Good',coverage:98,minutes:60,conditions:'45.00 min above target'});add('recording','off');add('feedback','Good')
+    add('report',71,'pts',{quality:'Good',estimate:69.91,start:now/1000-30000,end:now/1000-1000,coverage:98,conditions:'38.00 min humid',weakest_factor:'Humidity',avg_temperature:21,avg_dew_point:15,avg_humidity:68,temperature_points:36,dew_point_points:17,humidity_points:6,stability_points:12,recent:[{end:now/1000-1000,estimate:69.91,feedback:'Good'}],pattern:'Collecting feedback.'})
     add('room_comfort','Humid');add('sleep_comfort_rating','Fair');add('ideal_low',18,'°C');add('ideal_high',22,'°C')
     add('sleep_comfort_score',55,'pts');add('last_night_sleep_score',71,'pts');add('sleep_rating_value',2);add('wifi_signal',-59,'dBm')
     add('wet_bulb_temperature',20.2,'°C');add('absolute_humidity',13.9,'g/m³');add('heat_index',27.3,'°C')
@@ -76,7 +79,7 @@ with sync_playwright() as api:
     spans.push((end-start)/3600000)
     return [Array.from({length:1441},(_,i)=>({...states[id],state:String(+states[id].state+Math.sin(i/110)*1.9+Math.sin(i/32)*.35),last_updated:new Date(start+(end-start)*i/1440).toISOString()}))]
     }}
-    panel.panel={config:{sources:ids,version:'0.3.1'}};panel.hass=h
+    panel.panel={config:{sources:ids,version:'0.4.0'}};panel.hass=h
     }""",
         ids,
     )
@@ -90,6 +93,11 @@ with sync_playwright() as api:
             page.wait_for_timeout(80)
             assert page.locator('nav button[aria-pressed="true"]').get_attribute('aria-label') == ['Overview','Indoor','Barometer','History','Device'][i]
             assert page.locator("section").evaluate_all("items=>items.every(s=>s.scrollWidth<=s.clientWidth+1)"), (w,i)
+            if i==1:
+                assert "63.18" in page.locator(".sleep").inner_text()
+                assert "69.91" in page.locator(".summarycard").inner_text()
+                assert page.locator("[data-slot=recording]").count()==1
+                assert page.locator("[data-slot=rating]").count()==1
             if i==0:
                 assert page.locator("header img").is_visible()
                 assert page.locator("header img").evaluate("img=>img.naturalWidth>0")
@@ -103,7 +111,7 @@ with sync_playwright() as api:
             if w == 1280 and i == 0 and os.getenv("MDI_FIXTURE"):
                 page.wait_for_timeout(500)
                 page.screenshot(path="assets/screenshots/overview.png")
-    assert set(page.evaluate("spans")) == {24, 48, 168, 336}
+    assert set(page.evaluate("spans")) == {24, 48, 168}
     page.evaluate("panel.hass={...h,states:{}}")
     page.locator("nav button").first.click()
     assert "Incomplete data" in page.locator("main").inner_text()
@@ -131,6 +139,7 @@ with sync_playwright() as api:
       })
     }""")
     targets = [
+        (".tile[data-history=quality]", ["quality"]),
         (".mini .spark", ["outdoor_temperature"]),
         (".pair .mini strong", ["aht20_temperature"]),
         (".pair .mini:last-child", ["relative_humidity"]),
@@ -171,7 +180,7 @@ with sync_playwright() as api:
     page.evaluate("""ids=>{
       const states={...h.states,'sensor.alternate':h.states[ids.relative_humidity]}
       panel.hass={...h,states}
-      panel.panel={config:{sources:{...ids,relative_humidity:'sensor.alternate',outdoor_temperature:''},version:'0.3.1'}}
+      panel.panel={config:{sources:{...ids,relative_humidity:'sensor.alternate',outdoor_temperature:''},version:'0.4.0'}}
     }""",ids)
     assert page.locator(".mini").first.get_attribute("role") is None
     page.locator(".pair .mini:last-child").click()

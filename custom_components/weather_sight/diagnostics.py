@@ -4,7 +4,7 @@ from .const import SOURCES, VERSION
 
 
 async def async_get_config_entry_diagnostics(hass, entry):
-    sources = SOURCES | dict(entry.options)
+    sources = {k: entry.options.get(k, v) for k, v in SOURCES.items()}
     return {
         "version": VERSION,
         "mapped": sum(map(bool, sources.values())),

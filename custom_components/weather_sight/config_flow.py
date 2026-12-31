@@ -4,6 +4,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+
 from .const import DOMAIN, SOURCES
 
 
@@ -30,13 +31,18 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class Options(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
+        values = self.config_entry.options if user_input is None else user_input
         if user_input is not None:
             return self.async_create_entry(
-                title="", data={k: user_input.get(k, "") for k in SOURCES}
+                title="",
+                data={k: values.get(k, "") for k in SOURCES}
+                | {"learn": values.get("learn", False)},
             )
-        schema = {}
+        schema = {
+            vol.Required("learn", default=values.get("learn", False)): bool,
+        }
         for key, base in SOURCES.items():
-            value = self.config_entry.options.get(key, base)
+            value = values.get(key, base)
             field = vol.Optional(
                 key, description={"suggested_value": value} if value else {}
             )

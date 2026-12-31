@@ -9,7 +9,7 @@ import {
   band,
   delta,
   daily,
-} from "./math.js?v=0.3.1";
+} from "./math.js?v=0.4.0";
 const esc = (x) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
@@ -30,15 +30,15 @@ const indoor = "aht20_temperature",
   outside = "outdoor_temperature",
   rh = "relative_humidity",
   slp = "sea_level_pressure",
-  score = "sleep_comfort_score",
-  last = "last_night_sleep_score",
+  score = "live",
+  last = "report",
   wifi = "wifi_signal";
 const views = ["Overview", "Indoor", "Barometer", "History", "Device"];
 const queries = [
   [24, indoor, outside, rh],
-  [24, indoor, rh, "dew_point", score],
+  [24, indoor, rh, "dew_point", "quality"],
   [48, slp],
-  [336, last, "sleep_rating_value"],
+  [168, indoor, slp, rh, score],
   [24, wifi],
 ];
 const card = (title, body, cls = "") => box(`<h3>${title}</h3>${body}`, cls);
@@ -343,7 +343,7 @@ class WeatherSight extends HTMLElement {
     if (!this.isConnected || !this.h || !this.cfg?.sources) return;
     this.ids = this.cfg.sources;
     this.ready = true;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.3.1", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.4.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
     this.menu();
     this.shadowRoot.removeEventListener("click", this.clickHandler);
     this.clickHandler = (e) => {
@@ -536,10 +536,7 @@ class WeatherSight extends HTMLElement {
     this.loading = this.error = false;
     this.syncDaily();
     const data = {};
-    for (const [hours, ...keys] of [
-      queries[p],
-      ...(p === 3 ? [[168, indoor, slp, rh, score]] : []),
-    ])
+    for (const [hours, ...keys] of [queries[p]])
       for (const k of keys) data[k] = this.series(k, hours);
     const state = (k) => this.state(k)?.state,
       attr = (k, a) => this.state(k)?.attributes[a];
@@ -588,23 +585,36 @@ class WeatherSight extends HTMLElement {
         ? "Pressure warning"
         : assessment;
     const temp = (k) => celsius(state(k), this.unit(k));
+    const attributes = (key) => this.h.states[this.ids[key]]?.attributes || {};
+    const live = attributes(score),
+      q = attributes("quality"),
+      report = attributes(last);
+    const quality = number(state("quality")),
+      n = number(state(score));
     const tip =
-      st === "off" ||
-      ![indoor, outside, "dew_point"].every((k) => ageMs(k) < 1800000)
-        ? "Recent station readings required"
-        : advice(
-            temp(indoor),
-            temp(outside),
-            temp("dew_point"),
-            celsius(
-              ageMs("weather") < hour ? attr("weather", "dew_point") : null,
-              attr("weather", "temperature_unit"),
-            ),
-            temp("ideal_low"),
-            temp("ideal_high"),
-            rain,
-            thunder,
-          );
+      n == null || st === "off" || ![indoor, rh].every((k) => ageMs(k) < 900000)
+        ? "Recent room readings required"
+        : live.temperature >= live.low &&
+            live.temperature <= live.high &&
+            (live.humidity > 60 || live.dew > 14)
+          ? "Temperature on target · reduce moisture"
+          : live.temperature >= live.low &&
+              live.temperature <= live.high &&
+              live.humidity < 40
+            ? "Temperature on target · air is dry"
+            : advice(
+                live.temperature,
+                ageMs(outside) < 900000 ? temp(outside) : null,
+                live.dew,
+                celsius(
+                  ageMs("weather") < hour ? attr("weather", "dew_point") : null,
+                  attr("weather", "temperature_unit"),
+                ),
+                live.low,
+                live.high,
+                rain,
+                thunder,
+              );
 
     const warnings = {
       rapid: "Rapid pressure fall",
@@ -682,23 +692,6 @@ class WeatherSight extends HTMLElement {
         Muggy: orange,
         Oppressive: red,
       }[state("room_comfort")] || grey;
-    const adviceTile = tile(
-      "window-open-variant",
-      "Sleep advice",
-      tip,
-      blue,
-      "sleep_advice aht20_temperature outdoor_temperature",
-    );
-    const sleepDial = (k, name) =>
-      dial(
-        name,
-        number(state(k)),
-        value(k),
-        [0, 20, 40, 60, 80, 100],
-        [red, orange, "#fdd835", "#9ccc65", "#43a047"],
-        sleepColor(number(state(k))),
-        k,
-      );
     let body = "";
     if (p === 0) {
       const warn = Object.entries(warnings)
@@ -749,12 +742,14 @@ class WeatherSight extends HTMLElement {
           ),
           tile(
             "sleep",
-            "Sleep comfort now",
-            value("sleep_comfort_rating"),
-            mint,
-            "sleep_comfort_score sleep_comfort_rating",
+            "Estimated sleep quality · " +
+              (quality == null
+                ? "Pending"
+                : esc(q.quality) + " · " + fmt(quality) + "/100"),
+            tip,
+            sleepColor(quality),
+            "quality",
           ),
-          adviceTile,
           heading("Wind map", "weather-windy"),
           box(
             this.map
@@ -794,13 +789,31 @@ class WeatherSight extends HTMLElement {
         );
     }
     if (p === 1) {
-      const n = number(state(score)),
-        night = number(state(last)),
-        a = (k) => display(attr(last, k));
+      const night = number(state(last)),
+        a = (k) => display(report[k]);
+      const stamp = (t) =>
+        t
+          ? new Date(t * 1000).toLocaleString("en-GB", {
+              timeZone: zone,
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "—";
       const ring = box(
-        lead("Sleep comfort", value("sleep_comfort_rating"), "sleep") +
-          `<div class="summary"><div><h2>${value("sleep_comfort_rating")}</h2><label>Live bedroom rating</label><small>Based on your temperature band, dew point and humidity</small></div><div class="ring" style="--progress:${clamp(n / 100) * 100}%"><div>${fmt(n)}<small> pts</small><label>of 100</label></div></div></div><footer>${chip("thermometer", "Temp", value(indoor))}${chip("water-thermometer", "Dew pt", value("dew_point"))}${chip("water-percent", "RH", value(rh))}</footer>`,
+        lead("Sleep quality", "Estimate", "sleep") +
+          `<div class="summary"><div><h2>${esc(q.quality || "Pending")}</h2><label>Bedroom conditions</label><small>${quality == null ? "Needs 15 minutes of fresh data" : fmt(q.minutes) + " min · " + fmt(q.coverage) + "% covered"}</small></div><div class="ring" style="--progress:${clamp(quality / 100) * 100}%"><div>${fmt(quality)}<label>of 100</label></div></div></div>
+        <small class="line">${esc(q.conditions || "Waiting for readings")}</small>
+        <footer>${q.matches >= 3 ? esc(q.matches) + " similar ratings · " : ""}Environmental estimate only. No sleep detection.</footer>`,
         "sleep",
+        sleepColor(quality),
+        "quality",
+      );
+      const room = box(
+        lead("Room now", fmt(n) + " pts", "home-thermometer-outline") +
+          `<p>${tip}</p><small class="line">Target ${fmt(live.low)}–${fmt(live.high)} °C · ${live.estimated ? "Calculated dew point" : "Dew point"} ${fmt(live.dew)} °C</small><footer>${chip("thermometer", "Room", fmt(live.temperature) + " °C")}${chip("water-percent", "RH", fmt(live.humidity) + "%")}</footer>`,
+        "",
         sleepColor(n),
         score,
       );
@@ -817,18 +830,79 @@ class WeatherSight extends HTMLElement {
         .join("");
       const summary = box(
         lead(
-          "Last night summary",
-          night == null ? "Pending" : a("rating"),
+          "Last session",
+          night == null ? "Pending" : a("quality"),
           "weather-night",
         ) +
+          (report.end
+            ? `<small class="line">${stamp(report.start)} – ${stamp(report.end)} · ${a("coverage")}% covered</small>`
+            : "") +
           (night == null
-            ? "Waiting for the overnight score."
-            : `<h2>${fmt(night)}<small> / 100</small></h2>Weakest: <b>${a("weakest_factor")}</b><small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}% · Swing ${a("temperature_swing")} °C · Change ${a("temperature_rise")} °C</small><footer class="pair factors">${factors}</footer>`),
+            ? esc(
+                report.reason ||
+                  "Start a session to save a report. Live estimates run continuously.",
+              )
+            : `<h2>${a("estimate")}<small> / 100 estimated</small></h2>${a("conditions")}<small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}%</small>
+          <p>Room score ${fmt(night)} · Weakest factor ${a("weakest_factor")}</p><footer class="pair factors">${factors}</footer>`),
         "summarycard",
-        sleepColor(night),
+        sleepColor(report.estimate),
         last,
       );
+      const recent = Array.isArray(report.recent) ? report.recent : [];
+      const history = box(
+        "<h3>Estimates and feedback</h3>" +
+          recent
+            .map((r) =>
+              row(stamp(r.end), fmt(r.estimate) + " · " + esc(r.feedback)),
+            )
+            .join("") +
+          "<small class='line'>" +
+          esc(report.pattern) +
+          "</small>",
+        "list",
+        purple,
+      );
       body =
+        column(
+          heading("Sleep comfort", "bed-clock"),
+          ring,
+          room,
+          spark("quality", "Estimated quality · 24 h", "sleep", mint),
+          box(
+            `<small class="line">${live.learning ? "Personalisation on · " + esc(live.examples) + " good sessions · " + fmt(live.shift) + " °C adjustment" : "Personalisation off"}${live.started ? " · Targets fixed during recording" : ""}</small>${this.h.user?.is_admin ? '<a href="/config/integrations/integration/weather_sight">Configure sleep preferences ↗</a>' : ""}`,
+            "preferences",
+            mint,
+          ),
+          box(
+            "<details><summary>Temperature targets</summary>" +
+              slot("helpers") +
+              "</details>",
+            "controls",
+            blue,
+          ),
+        ) +
+        column(
+          heading("Sessions", "weather-night"),
+          box(
+            "<h3>Optional recording</h3>" +
+              slot("recording") +
+              "<small class='line'>Stop to save a report. Minimum 15 minutes. Stops automatically after 18 hours.</small>",
+            "controls",
+            mint,
+          ),
+          live.started
+            ? box("Recording since " + stamp(live.started), "", mint)
+            : "",
+          summary,
+          night == null
+            ? ""
+            : box(
+                "<h3>How did you sleep?</h3>" + slot("rating"),
+                "controls",
+                mint,
+              ),
+          recent.length ? history : "",
+        ) +
         column(
           heading("Indoor conditions", "home-import-outline"),
           box(
@@ -846,23 +920,6 @@ class WeatherSight extends HTMLElement {
             "list",
             comfort,
           ),
-          pair(
-            dial(
-              "Relative Humidity",
-              number(state(rh)),
-              value(rh),
-              [0, 30, 60, 85, 100],
-              [blue, "#43a047", "#fdd835", red],
-              mint,
-              rh,
-            ),
-            sleepDial(score, "Sleep comfort score"),
-          ),
-          heading("Sleep comfort", "bed-clock"),
-          ring,
-          spark(score, "Last 24 hours", "sleep", mint),
-        ) +
-        column(
           plot(
             "Temperature and Humidity",
             [
@@ -893,18 +950,6 @@ class WeatherSight extends HTMLElement {
               .join(""),
             "list",
             mint,
-          ),
-        ) +
-        column(
-          heading("Last night", "weather-night"),
-          sleepDial(last, "Last night's score"),
-          summary,
-          box("<h3>How did you sleep?</h3>" + slot("rating"), "controls", mint),
-          adviceTile,
-          box(
-            "<h3>Sleep comfort tuning</h3>" + slot("helpers"),
-            "controls",
-            blue,
           ),
         );
     }
@@ -1052,9 +1097,7 @@ class WeatherSight extends HTMLElement {
           zone,
         );
       };
-      const sleep = days(score, "avg"),
-        rates = daily(data.sleep_rating_value, now, zone, 14, "max"),
-        scores = daily(data[last], now, zone, 14, "max");
+      const sleep = days(score, "avg");
       const details = (l, b) =>
         `<details><summary>${l}</summary>${b}</details>`;
       body =
@@ -1089,36 +1132,6 @@ class WeatherSight extends HTMLElement {
             },
           ),
           range(rh, "Indoor humidity", "#42a5f5", "#26a69a"),
-          plot(
-            "Last night's score vs how you rated it",
-            [
-              line(
-                "Score",
-                scores.map(([t, v]) => [t, v]),
-                "#9768dc",
-                "pts",
-                { bar: true, key: last },
-              ),
-              line(
-                "Your rating (1 bad, 3 good)",
-                rates.map(([t, v]) => [t, v]),
-                amber,
-                "",
-                { right: true, key: "sleep_rating_value" },
-              ),
-            ],
-            zone,
-            {
-              compare: true,
-              extra: details(
-                "14-day comparison",
-                scores
-                  .map(([t, v], i) => row(t, fmt(v) + " · " + fmt(rates[i][1])))
-                  .reverse()
-                  .join(""),
-              ),
-            },
-          ),
         );
     }
     if (p === 4) {
@@ -1303,13 +1316,19 @@ class WeatherSight extends HTMLElement {
       }
     }
     if (p === 1) {
-      if (this.state("morning"))
-        this.mount("rating", {
-          type: "entities",
-          entities: [{ entity: this.ids.morning, name: "Rate last night" }],
-          show_header_toggle: false,
-        });
-      else missing("rating", "Morning rating unavailable");
+      for (const [name, k, label] of [
+        ["recording", "recording", "Record session"],
+        ["rating", "feedback", "Your rating"],
+      ]) {
+        if (!main.querySelector(`[data-slot="${name}"]`)) continue;
+        if (this.state(k))
+          this.mount(name, {
+            type: "entities",
+            entities: [{ entity: this.ids[k], name: label }],
+            show_header_toggle: false,
+          });
+        else missing(name, label + " unavailable");
+      }
       const entities = ["ideal_low", "ideal_high", "tolerance"]
         .filter((k) => this.state(k))
         .map((k) => this.ids[k]);
@@ -1319,7 +1338,8 @@ class WeatherSight extends HTMLElement {
           entities,
           show_header_toggle: false,
         });
-      else missing("helpers", "Sleep controls unavailable");
+      else
+        missing("helpers", "Default target 18.00–22.00 °C · tolerance 6.00 °C");
     }
   }
 }
