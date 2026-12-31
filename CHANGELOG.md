@@ -1,5 +1,9 @@
 # Weather Sight changes
 
+## [0.2.1](releases/v0.2.1.md)
+
+Show readings with two decimal places, including daily forecast highs and lows. Keep the logo visible next to the mobile menu.
+
 ## [0.2.0](releases/v0.2.0.md)
 
 Restored the compact weather dashboard across all five views. Added segmented gauges, sleep score and factor graphics, combined indoor charts and an overnight rating comparison.

@@ -62,16 +62,21 @@ with sync_playwright() as api:
     add('atmospheric_pressure',1011.9,'hPa');add('sea_level_pressure_24h_high',1019,'hPa');add('sea_level_pressure_24h_low',1014,'hPa')
     add('uptime',9360,'s');add('last_restart','2 hours ago');add('ip_address','192.0.2.42')
     add('high_temperature','on')
-    window.loadCardHelpers=async()=>({createCardElement(c){let el=document.createElement('div');if(c.type==='weather-forecast'){
-    el.style.cssText='display:flex;justify-content:space-around;text-align:center;padding:22px 0'
-    el.innerHTML=['Thu','Fri','Sat','Sun','Mon'].map((d,i)=>'<div><small>'+d+'</small><div style="padding:8px;color:'+(i===0?'#ffd43c':'#eee')+'"><ha-icon icon="mdi:weather-'+['sunny','cloudy','rainy','rainy','cloudy'][i]+'"></ha-icon></div><b>'+[27,26,24,23,25][i]+'°</b><br><small>'+[19,18,19,17,19][i]+'°</small></div>').join('')}else el.textContent='Sample controls';return el}})
+    window.loadCardHelpers=async()=>({createCardElement(){return document.createElement('div')}})
+    window.subs=0
+    const connection={subscribeMessage:async(cb,msg)=>{
+      if(msg.type!=='weather/subscribe_forecast'||msg.forecast_type!=='daily')throw Error('Forecast request')
+      window.subs++
+      cb({forecast:['sunny','cloudy','rainy','rainy','cloudy'].map((condition,i)=>({condition,datetime:new Date(now+i*86400000).toISOString(),temperature:[35.4,27,22.6,26.2,27.9][i],templow:[24.6,20.6,19.3,19.9,21.4][i]}))})
+      return ()=>{window.subs--}
+    }}
     window.spans=[]
-    window.h={config:{time_zone:'Africa/Johannesburg'},user:{is_admin:true},states,callApi:async(m,url)=>{
+    window.h={connection,config:{time_zone:'Africa/Johannesburg'},user:{is_admin:true},states,callApi:async(m,url)=>{
     const q=new URL('http://fixture/'+url),id=q.searchParams.get('filter_entity_id'),end=Date.parse(q.searchParams.get('end_time')),start=Date.parse(q.pathname.split('/').pop())
     spans.push((end-start)/3600000)
     return [Array.from({length:1441},(_,i)=>({...states[id],state:String(+states[id].state+Math.sin(i/110)*1.9+Math.sin(i/32)*.35),last_updated:new Date(start+(end-start)*i/1440).toISOString()}))]
     }}
-    panel.panel={config:{sources:ids,version:'0.2.0'}};panel.hass=h
+    panel.panel={config:{sources:ids,version:'0.2.1'}};panel.hass=h
     }""",
         ids,
     )
@@ -85,6 +90,12 @@ with sync_playwright() as api:
             page.wait_for_timeout(80)
             assert page.locator('nav button[aria-pressed="true"]').get_attribute('aria-label') == ['Overview','Indoor','Barometer','History','Device'][i]
             assert page.locator("section").evaluate_all("items=>items.every(s=>s.scrollWidth<=s.clientWidth+1)"), (w,i)
+            if i==0:
+                assert page.locator("header img").is_visible()
+                assert page.locator("header img").evaluate("img=>img.naturalWidth>0")
+                assert "27.00°" in page.locator(".daily").inner_text()
+                assert "56.00 %" in page.locator("main").inner_text()
+            assert page.evaluate("subs") == int(i==0)
             if w in (375,390) and os.getenv("MDI_FIXTURE"):
                 page.screenshot(path=f"/tmp/wx{w}-{i}.png")
             assert page.locator("section").count() >= 3, errors
@@ -102,5 +113,14 @@ with sync_playwright() as api:
     assert page.locator("#info").is_visible()
     page.locator("#more").click()
     assert not page.locator("#info").is_visible()
+    page.evaluate("""ids=>{
+      const states={...h.states}
+      for(const [key,val] of Object.entries({outdoor_temperature:'37.3125',aht20_temperature:'36.5848541259766',relative_humidity:'61.1194610595703'})){
+        const id=ids[key];states[id]={...states[id],state:val}
+      }
+      panel.hass={...h,states}
+    }""",ids)
+    assert page.locator('.mini strong').all_text_contents()==['37.31 °C','36.58 °C','61.12 %']
+    assert page.locator('.legend strong').all_text_contents()==['36.58 °C','37.31 °C']
     assert not errors, errors
     browser.close()

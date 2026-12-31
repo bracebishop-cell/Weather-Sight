@@ -9,14 +9,23 @@ import {
   band,
   delta,
   daily,
-} from "./math.js?v=0.2.0";
+} from "./math.js?v=0.2.1";
 const esc = (x) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const fmt = (x) => (x == null ? "—" : x.toFixed(1));
+const decimals = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+function fmt(x) {
+  const v = number(x);
+  return v == null ? "—" : decimals.format(Math.abs(v) < 0.005 ? 0 : v);
+}
+const display = (x) => (number(x) == null ? esc(x) : fmt(x));
 const indoor = "aht20_temperature",
   outside = "outdoor_temperature",
   rh = "relative_humidity",
@@ -82,7 +91,7 @@ function dial(title, n, display, breaks, colors, tone) {
     )
     .join("");
   return box(
-    `<svg viewBox="0 0 192 104" class="dial" role="img" aria-label="${title} ${display}"><g stroke-width="24" fill="none" opacity="${n == null ? 0.25 : 1}">${arcs}</g>${n == null ? "" : `<path transform="rotate(${angle(n)} 96 96)" fill="white" stroke="#101318" stroke-width="1.5" d="M30 92 Q39 96 30 100 L9 96Z"/>`}<text x="96" y="93" font-size="${display.length > 8 ? 20 : 26}" text-anchor="middle">${display}</text></svg>${title}`,
+    `<svg viewBox="0 0 192 104" class="dial" role="img" aria-label="${title} ${display}"><g stroke-width="24" fill="none" opacity="${n == null ? 0.25 : 1}">${arcs}</g>${n == null ? "" : `<path transform="rotate(${angle(n)} 96 96)" fill="white" stroke="#101318" stroke-width="1.5" d="M30 92 Q39 96 30 100 L9 96Z"/>`}<text x="96" y="93" font-size="${Math.min(26, 208 / Math.max(display.length, 1))}" text-anchor="middle">${display}</text></svg>${title}`,
     "dialcard",
     tone,
   );
@@ -100,8 +109,8 @@ function chartSVG(series, zone, { mini = false, compare = false } = {}) {
   const end = daily
     ? dates.length - 1
     : all.reduce((a, b) => Math.max(a, b), -Infinity);
-  const left = mini ? 1 : 45,
-    right = mini ? 399 : series.some((s) => s.right) ? 364 : 389,
+  const left = mini ? 1 : 58,
+    right = mini ? 399 : series.some((s) => s.right) ? 350 : 389,
     top = mini ? 3 : 12,
     bottom = mini ? 56 : 230;
   const x = (t) =>
@@ -159,7 +168,7 @@ function chartSVG(series, zone, { mini = false, compare = false } = {}) {
       grid += `<path d="M${left} ${yy}H${right}" stroke="currentColor" opacity=".13" stroke-dasharray="3 4"/>`;
       axes.forEach(({ min, max }, j) => {
         if (j && !series.some((s) => s.right)) return;
-        grid += `<text x="${j ? right + 6 : left - 7}" y="${yy + 4}" text-anchor="${j ? "start" : "end"}">${(max - ((max - min) * i) / 4).toFixed(max - min > 15 ? 0 : 1)}</text>`;
+        grid += `<text x="${j ? right + 6 : left - 7}" y="${yy + 4}" text-anchor="${j ? "start" : "end"}">${fmt(max - ((max - min) * i) / 4)}</text>`;
       });
     }
     const count = daily
@@ -274,6 +283,7 @@ class WeatherSight extends HTMLElement {
     this.start();
   }
   disconnectedCallback() {
+    this.stopDaily();
     clearInterval(this.timer);
     this.ready = false;
     this.cards.clear();
@@ -283,7 +293,7 @@ class WeatherSight extends HTMLElement {
     if (!this.isConnected || !this.h || !this.cfg?.sources) return;
     this.ids = this.cfg.sources;
     this.ready = true;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.2.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt=""><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.2.1", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
     this.menu();
     this.shadowRoot.removeEventListener("click", this.clickHandler);
     this.clickHandler = (e) => {
@@ -373,6 +383,80 @@ class WeatherSight extends HTMLElement {
     this.error ||= item.error;
     return item.rows;
   }
+  stopDaily() {
+    const old = this.daily;
+    this.daily = null;
+    if (old?.unsubscribe)
+      Promise.resolve()
+        .then(old.unsubscribe)
+        .catch(() => {});
+  }
+  async syncDaily() {
+    const id =
+      this.page === 0 && this.state("weather") ? this.ids.weather : null;
+    const connection = this.h.connection;
+    if (!id) {
+      this.stopDaily();
+      return;
+    }
+    if (
+      this.daily?.id === id &&
+      this.daily.connection === connection &&
+      (!this.daily.retry || this.daily.retry > Date.now())
+    )
+      return;
+    this.stopDaily();
+    const current = (this.daily = { id, connection });
+    try {
+      const unsubscribe = await connection.subscribeMessage(
+        (event) => {
+          if (current !== this.daily) return;
+          current.days = Array.isArray(event?.forecast)
+            ? event.forecast.slice(0, 5)
+            : [];
+          this.draw();
+        },
+        {
+          type: "weather/subscribe_forecast",
+          entity_id: id,
+          forecast_type: "daily",
+        },
+      );
+      if (current !== this.daily) await unsubscribe();
+      else current.unsubscribe = unsubscribe;
+    } catch {
+      if (this.daily !== current) return;
+      current.retry = Date.now() + 60000;
+      current.days = [];
+      this.draw();
+    }
+  }
+  forecast() {
+    if (!this.daily) return "Forecast unavailable";
+    const days = this.daily.days;
+    if (!days) return "Loading forecast…";
+    if (!days.length) return "Daily forecast unavailable";
+    const weekday = new Intl.DateTimeFormat(this.h.locale?.language || "en", {
+      timeZone: this.zone,
+      weekday: "short",
+    });
+    const temperature = (v) => (number(v) == null ? "—" : fmt(v) + "°");
+    return days
+      .map((day) => {
+        const t = Date.parse(day?.datetime);
+        const condition = String(day?.condition || "");
+        const symbol = /^[a-z-]+$/.test(condition)
+          ? "weather-" +
+            (condition === "partlycloudy"
+              ? "partly-cloudy"
+              : condition === "clear-night"
+                ? "night"
+                : condition)
+          : "help-circle-outline";
+        return `<div title="${esc(condition)}"><small>${Number.isFinite(t) ? esc(weekday.format(t)) : "—"}</small>${icon(symbol)}<b>${temperature(day?.temperature)}</b><small>${temperature(day?.templow)}</small></div>`;
+      })
+      .join("");
+  }
   async mount(name, config) {
     const node = this.shadowRoot.querySelector(`[data-slot="${name}"]`);
     if (!node) return;
@@ -399,6 +483,7 @@ class WeatherSight extends HTMLElement {
       now = Date.now(),
       zone = this.zone;
     this.loading = this.error = false;
+    this.syncDaily();
     const data = {};
     for (const [hours, ...keys] of [
       queries[p],
@@ -412,7 +497,7 @@ class WeatherSight extends HTMLElement {
         ? tip
         : state(k) == null
           ? "—"
-          : esc(
+          : display(
               state(k)
                 .replace("partlycloudy", "Partly cloudy")
                 .replaceAll("_", " "),
@@ -570,7 +655,7 @@ class WeatherSight extends HTMLElement {
         column(
           heading("Weather forecast", "weather-cloudy-clock"),
           watch,
-          box(slot("forecast"), "native", blue),
+          box(`<div class="daily">${this.forecast()}</div>`, "native", blue),
           spark(outside, "Outdoor Temp", "thermometer", blue),
           pair(
             spark(indoor, "Indoor Temp", "thermometer", "#ff9a3c"),
@@ -628,10 +713,10 @@ class WeatherSight extends HTMLElement {
     if (p === 1) {
       const n = number(state(score)),
         night = number(state(last)),
-        a = (k) => esc(attr(last, k));
+        a = (k) => display(attr(last, k));
       const ring = box(
         lead("Sleep comfort", value("sleep_comfort_rating"), "sleep") +
-          `<div class="summary"><div><h2>${value("sleep_comfort_rating")}</h2><label>Live bedroom rating</label><small>Based on your temperature band, dew point and humidity</small></div><div class="ring" style="--progress:${clamp(n / 100) * 100}%"><div>${n == null ? "—" : Math.round(n)}<small> pts</small><label>of 100</label></div></div></div><footer>${chip("thermometer", "Temp", value(indoor))}${chip("water-thermometer", "Dew pt", value("dew_point"))}${chip("water-percent", "RH", value(rh))}</footer>`,
+          `<div class="summary"><div><h2>${value("sleep_comfort_rating")}</h2><label>Live bedroom rating</label><small>Based on your temperature band, dew point and humidity</small></div><div class="ring" style="--progress:${clamp(n / 100) * 100}%"><div>${fmt(n)}<small> pts</small><label>of 100</label></div></div></div><footer>${chip("thermometer", "Temp", value(indoor))}${chip("water-thermometer", "Dew pt", value("dew_point"))}${chip("water-percent", "RH", value(rh))}</footer>`,
         "sleep",
         sleepColor(n),
       );
@@ -643,7 +728,7 @@ class WeatherSight extends HTMLElement {
       ]
         .map(([name, k, max, c]) => {
           const val = number(attr(last, k + "_points"));
-          return `<div><label>${name}<b>${val ?? "—"}/${max}</b></label><i style="--fill:${clamp(val / max) * 100}%;--ink:${c}"></i></div>`;
+          return `<div><label>${name}<b>${fmt(val)}/${max}</b></label><i style="--fill:${clamp(val / max) * 100}%;--ink:${c}"></i></div>`;
         })
         .join("");
       const summary = box(
@@ -654,7 +739,7 @@ class WeatherSight extends HTMLElement {
         ) +
           (night == null
             ? "Waiting for the overnight score."
-            : `<h2>${night}<small> / 100</small></h2>Weakest: <b>${a("weakest_factor")}</b><small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}% · Swing ${a("temperature_swing")} °C · Change ${a("temperature_rise")} °C</small><footer class="pair factors">${factors}</footer>`),
+            : `<h2>${fmt(night)}<small> / 100</small></h2>Weakest: <b>${a("weakest_factor")}</b><small class="line">Avg ${a("avg_temperature")} °C · Dew ${a("avg_dew_point")} °C · RH ${a("avg_humidity")}% · Swing ${a("temperature_swing")} °C · Change ${a("temperature_rise")} °C</small><footer class="pair factors">${factors}</footer>`),
         "summarycard",
         sleepColor(night),
       );
@@ -1011,7 +1096,7 @@ class WeatherSight extends HTMLElement {
         : this.loading
           ? "<small>Loading history…</small>"
           : "");
-    // Keep the native forecast, map and controls mounted during station updates.
+    // Keep the native map and controls mounted during station updates.
     function patch(parent, source) {
       let i = 0;
       for (const child of [...source.children]) {
@@ -1039,15 +1124,6 @@ class WeatherSight extends HTMLElement {
       main.querySelector(`[data-slot="${name}"]`).textContent = msg;
     };
     if (p === 0) {
-      if (this.state("weather"))
-        this.mount("forecast", {
-          type: "weather-forecast",
-          entity: this.ids.weather,
-          show_current: false,
-          show_forecast: true,
-          forecast_type: "daily",
-        });
-      else missing("forecast", "Forecast unavailable");
       if (this.map) {
         const lat = number(attr("home", "latitude")),
           lon = number(attr("home", "longitude"));
