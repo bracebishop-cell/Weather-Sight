@@ -9,7 +9,7 @@ import {
   band,
   delta,
   daily,
-} from "./math.js?v=0.3.0";
+} from "./math.js?v=0.3.1";
 const esc = (x) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
@@ -260,10 +260,21 @@ class WeatherSight extends HTMLElement {
     )
       return false;
     const link = event.target.closest?.("[data-history]");
-    if (!link || link.getAttribute("role") !== "link") return false;
+    if (!link || !link.hasAttribute("tabindex")) return false;
     const ids = this.historyIds(link);
     if (!ids.length) return false;
     event.preventDefault();
+    // Match Lovelace sensor cards. Only a multi-series plot needs a full page.
+    if (link.getAttribute("aria-haspopup") === "dialog") {
+      this.dispatchEvent(
+        new CustomEvent("hass-more-info", {
+          detail: { entityId: ids[0] },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return true;
+    }
     const query = new URLSearchParams({ entity_id: ids.join(","), back: "1" });
     history.pushState(null, "", "/history?" + query);
     window.dispatchEvent(
@@ -332,7 +343,7 @@ class WeatherSight extends HTMLElement {
     if (!this.isConnected || !this.h || !this.cfg?.sources) return;
     this.ids = this.cfg.sources;
     this.ready = true;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.3.0", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css?v=0.3.1", import.meta.url)}"><header><ha-menu-button></ha-menu-button><img src="/weather_sight_brand/icon.png" alt="Weather Sight"><strong>Weather Sight</strong><nav>${views.map((v, i) => `<button title="${v}" aria-label="${v}" data-page="${i}">${icon(icons[i])}<span>${v}</span></button>`).join("")}</nav><small></small><button id="more" aria-label="Panel information" aria-expanded="false">${icon("dots-vertical")}</button></header><div id="info" hidden></div><main></main>`;
     this.menu();
     this.shadowRoot.removeEventListener("click", this.clickHandler);
     this.clickHandler = (e) => {
@@ -1228,8 +1239,12 @@ class WeatherSight extends HTMLElement {
           id.split(".")[1].replaceAll("_", " "),
       );
       link.tabIndex = 0;
-      link.setAttribute("role", "link");
-      link.title = "View history · " + names.join(", ");
+      const combined = link.classList.contains("chart") && ids.length > 1;
+      link.setAttribute("role", combined ? "link" : "button");
+      if (!combined) link.setAttribute("aria-haspopup", "dialog");
+      link.title = combined
+        ? "Compare history · " + names.join(", ")
+        : "More info · " + names[0];
       link.setAttribute("aria-label", link.title);
     }
     // Keep the native map and controls mounted during station updates.

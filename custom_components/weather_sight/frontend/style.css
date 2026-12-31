@@ -800,19 +800,19 @@ summary {
     gap: 4px;
   }
 }
-[data-history][role="link"] {
+[data-history][tabindex] {
   cursor: pointer;
   touch-action: manipulation;
 }
-[data-history][role="link"]:focus-visible {
+[data-history][tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
-[data-history][role="link"]:active {
+[data-history][tabindex]:active {
   background-color: var(--stroke);
 }
 @media (hover: hover) {
-  [data-history][role="link"]:hover:not(:has([role="link"]:hover)) {
+  [data-history][tabindex]:hover:not(:has([data-history][tabindex]:hover)) {
     box-shadow: inset 0 0 0 1px var(--accent);
   }
 }

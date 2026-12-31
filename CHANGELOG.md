@@ -1,5 +1,9 @@
 # Weather Sight changes
 
+## [0.3.1](releases/v0.3.1.md)
+
+Restore the native More Info popup for individual readings. Keep combined history on multi-sensor plots.
+
 ## [0.3.0](releases/v0.3.0.md)
 
 Tap readings or chart legends for individual history. Tap comparison charts to open their sources together in Home Assistant History.
